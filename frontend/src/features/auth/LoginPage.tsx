@@ -27,8 +27,6 @@ import {
   shouldQueryFirstRun,
   type FirstRunStatus,
 } from './desktopBootstrap';
-import { safeNextPath } from './nextPath';
-import { isRestrictedRouteAllowed } from '@/app/restrictedRoutes';
 import { resolvePostLoginLanding } from '@/features/projects/workspace/resolveLandingProjectRoute';
 import { setGatewayUiCookie } from '@/shared/lib/gatewayUiCookie';
 import { SUPPORTED_LANGUAGES } from '@/app/i18n';
@@ -103,7 +101,6 @@ export function LoginPage() {
   // to go after login. Falls back to `/` for direct visits. Shared with the
   // authenticated-route guard (AuthedHome) so a redirect race between the two
   // cannot silently drop the `next` (the demo deep-link bug).
-  const nextPath = safeNextPath(location.search);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -299,19 +296,8 @@ export function LoginPage() {
       saveRememberChoice(rememberMe);
       setTokens(data.access_token, data.refresh_token, rememberMe, email);
       await useAuthStore.getState().syncRoleFromServer();
-      const isRestricted = useAuthStore.getState().restrictedMode;
-      if (
-        nextPath &&
-        nextPath !== '/' &&
-        nextPath !== '/dashboard' &&
-        nextPath !== '/onboarding' &&
-        (!isRestricted || isRestrictedRouteAllowed(nextPath))
-      ) {
-        navigate(nextPath, { replace: true });
-      } else {
-        setGatewayUiCookie(readRememberChoice());
-        window.location.replace(resolvePostLoginLanding());
-      }
+      setGatewayUiCookie(readRememberChoice());
+      window.location.replace(resolvePostLoginLanding());
     } catch {
       setError(t('auth.connection_error', 'Unable to connect to server. Please try again.'));
     } finally {
@@ -365,19 +351,8 @@ export function LoginPage() {
       const data = await res.json();
       setTokens(data.access_token, data.refresh_token, false, demoEmail);
       await useAuthStore.getState().syncRoleFromServer();
-      const isRestricted = useAuthStore.getState().restrictedMode;
-      if (
-        nextPath &&
-        nextPath !== '/' &&
-        nextPath !== '/dashboard' &&
-        nextPath !== '/onboarding' &&
-        (!isRestricted || isRestrictedRouteAllowed(nextPath))
-      ) {
-        navigate(nextPath, { replace: true });
-      } else {
-        setGatewayUiCookie(readRememberChoice());
-        window.location.replace(resolvePostLoginLanding());
-      }
+      setGatewayUiCookie(readRememberChoice());
+      window.location.replace(resolvePostLoginLanding());
     } catch {
       setError(t('auth.connection_error', 'Unable to connect to server. Please try again.'));
     } finally {
