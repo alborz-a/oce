@@ -20,6 +20,7 @@ from app.modules.team_chat.caption import caption_ok
         ("می‌خواهم دیدن", True),  # ZWNJ is not a space: 2 words
         ("می‌خواهم", False),  # one word despite ZWNJ
         ("عکس 😀😀😀😀😀😀", False),
+        ("ab ❤️ cd efgh", True),
         ("  Site photo west wall  ", True),
     ],
 )

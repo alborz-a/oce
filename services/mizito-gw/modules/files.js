@@ -38,6 +38,7 @@ async function sendMedia(c,chat,room){
   const m=c.b.media||{};const cid=(m.photo&&m.photo.photo_medium&&m.photo.photo_medium.content)||(m.document&&m.document.content);
   const p=PENDING.get(cid);if(!p||p.user!==c.me.hexId)throw new Error('unknown content');
   const t=c.oce.token,image=isImg(p.mime,p.name),text=plain(c.b.message);
+  const CAP=require('../lib/caption');if(CAP.required(room.kind)&&!CAP.ok(text))return {error:true,msg:CAP.MSG}; // upload stays pending: user adds a caption and sends again
   const mk=cap=>{const fd=new FormData();if(cap)fd.append('caption',cap);fd.append('file',new Blob([p.buf],{type:p.mime}),p.name);return fd};
   const H={authorization:'Bearer '+t};
   // RSD-1.8+: room-authorised upload (any room; stored in the room's project or MZ-GENERAL). Older backend: 404 -> project path.
