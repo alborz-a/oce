@@ -1,3 +1,5 @@
+import { Navigate } from 'react-router-dom';
+import { useModuleAllowed } from '@/shared/hooks/useModuleAllowed';
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { apiGet } from '@/shared/lib/api';
@@ -29,7 +31,7 @@ function currentTaskByUser(tasks: ProjectTaskItem[]): Map<string, string> {
   return map;
 }
 
-export function MonitoringModule() {
+function MonitoringModuleContent() {
   const projectId = useProjectContextStore((s) => s.activeProjectId) ?? '';
   const presenceUsers = useGlobalPresenceStore((s) => s.users);
 
@@ -128,6 +130,14 @@ export function MonitoringModule() {
       </section>
     </MizitoPageShell>
   );
+}
+
+/** Admin-set module access: a user without it is sent to the landing page (route refuses, nav hides). */
+export function MonitoringModule() {
+  const { allowed, ready } = useModuleAllowed('monitoring');
+  if (!ready) return null;
+  if (!allowed) return <Navigate to="/" replace />;
+  return <MonitoringModuleContent />;
 }
 
 export default MonitoringModule;

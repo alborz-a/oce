@@ -1,3 +1,5 @@
+import { Navigate } from 'react-router-dom';
+import { useModuleAllowed } from '@/shared/hooks/useModuleAllowed';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MzIcon } from '@/features/projects/workspace/components/MzIcon';
@@ -8,7 +10,7 @@ type Editor = { mode: 'create' } | { mode: 'edit'; note: UserNote };
 
 const NOTES_KEY = ['user-notes'];
 
-export function NotesModule() {
+function NotesModuleContent() {
   const queryClient = useQueryClient();
   const notesQuery = useQuery({ queryKey: NOTES_KEY, queryFn: () => notesApi.list() });
   const notes: UserNote[] = notesQuery.data ?? [];
@@ -226,6 +228,14 @@ function NoteEditorDialog({ initial, busy, onCancel, onSave }: NoteEditorDialogP
       </div>
     </div>
   );
+}
+
+/** Admin-set module access: a user without it is sent to the landing page (route refuses, nav hides). */
+export function NotesModule() {
+  const { allowed, ready } = useModuleAllowed('notes');
+  if (!ready) return null;
+  if (!allowed) return <Navigate to="/" replace />;
+  return <NotesModuleContent />;
 }
 
 export default NotesModule;

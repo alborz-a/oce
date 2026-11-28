@@ -2,6 +2,7 @@ import { Link, NavLink, useParams } from 'react-router-dom';
 import { useProjectContextStore } from '@/stores/useProjectContextStore';
 import { toPersianDigits } from '@/shared/lib/jalali';
 import { MzIcon } from './MzIcon';
+import { useModuleAllowed } from '@/shared/hooks/useModuleAllowed';
 
 export interface MizitoNavCounts {
   /** My tasks not completed, due before today (red pill on وظایف). */
@@ -82,6 +83,9 @@ export function MizitoNav({
   activeTo,
   counts,
 }: { onOpenCompanyChat?: () => void; activeTo?: string; counts?: MizitoNavCounts } = {}) {
+  const customers = useModuleAllowed('customers');
+  const monitoring = useModuleAllowed('monitoring');
+  const notes = useModuleAllowed('notes');
   const forced = (to: string) => (activeTo === undefined ? null : activeTo === to);
   // Current route project wins; the store can hold a stale project (O8, PR #124).
   const { projectId: routeProjectId } = useParams();
@@ -119,10 +123,16 @@ export function MizitoNav({
         ]}
       />
       <NavItem to={lettersTo} label="نامه‌ها" icon="inbox" color="#ff6839" active={forced('/correspondence')} badgeKey="letters" count={counts?.letters} />
-      <NavItem to="/notes" label={"یادداشت\u200cهای من"} icon="assignment" color="#fb0" active={forced('/notes')} />
+      {notes.allowed ? (
+        <NavItem to="/notes" label={"یادداشت\u200cهای من"} icon="assignment" color="#fb0" active={forced('/notes')} />
+      ) : null}
       <NavItem to="/colleagues" label="همکارانم" icon="people" color="#00acc1" active={forced('/colleagues')} />
-      <NavItem to="/customers" label="پرونده مشتریان" icon="perm_contact_calendar" color="#607d8b" active={forced('/customers')} />
-      <NavItem to="/monitoring" label="مانیتورینگ" icon="assessment" color="#039be5" active={forced('/monitoring')} />
+      {customers.allowed ? (
+        <NavItem to="/customers" label="پرونده مشتریان" icon="perm_contact_calendar" color="#607d8b" active={forced('/customers')} />
+      ) : null}
+      {monitoring.allowed ? (
+        <NavItem to="/monitoring" label="مانیتورینگ" icon="assessment" color="#039be5" active={forced('/monitoring')} />
+      ) : null}
       <hr />
     </nav>
   );

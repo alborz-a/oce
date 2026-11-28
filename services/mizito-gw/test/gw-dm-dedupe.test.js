@@ -18,7 +18,7 @@ test('two DM rooms with same peer -> one dialog per peer; groups kept',async()=>
 
 test('stubs: getPermissions has settings object, getPlans and monitor/customers are arrays',async()=>{
   const perms=await misc['/api/workspace/getPermissions']();
-  assert.equal(typeof perms.settings,'object');assert.equal(typeof perms.settings.support_workspace_roles,'boolean');
+  assert.equal(typeof perms.settings,'object');assert.equal(perms.settings.support_workspace_roles,true);
   assert.ok(Array.isArray(await misc['/api/workspace/getPlans']()));
   assert.ok(Array.isArray(await misc['/api/monitor/customers']()));
 });

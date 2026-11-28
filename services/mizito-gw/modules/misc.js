@@ -1,10 +1,13 @@
 // Neutral answers for Mizito housekeeping endpoints (billing, support, whats-new). No OCE data involved.
 const k=v=>async()=>v;
+let orgState=null;const orgOn=()=>orgState===null?process.env.MIZITO_ORG_MODE!=='0':orgState;
 const R=require('../lib/round2');
 const routes={
  '/api/support/getClientUnreadCount':k({count:0}),'/api/chat/loadSettings':k([]),'/api/notes/getAll':async c=>R.isOwner(c)?R.get('notes',[]):[],
  // client reads d.settings.support_workspace_roles (Mizito perms modal); no OCE permission model yet, so roles off
- '/api/workspace/getPermissions':k({settings:{support_workspace_roles:false}}),
+ // org mode (سمت سازمانی): on by default (MIZITO_ORG_MODE=0 turns off); admin toggle kept in process memory only (shortcut: resets on restart, upgrade when OCE has a company-settings store)
+ '/api/workspace/getPermissions':async()=>({settings:{support_workspace_roles:orgOn()}}),
+ '/api/workspace/setWorkspaceSettings':async c=>{const b=c.b;if(!c.me||c.me.role!=='admin')throw new Error('admin only');if(b&&b.title==='en_support_workspace_roles')orgState=!!b.value;return {}},
  // client: plans list (empty = no plan rows; highest-plan loop skipped)
  '/api/workspace/getPlans':k([]),
  // client: monitor customers list is an array (angular.forEach then a.customers = d)

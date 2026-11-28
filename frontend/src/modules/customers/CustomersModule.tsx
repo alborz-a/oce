@@ -1,10 +1,12 @@
+import { Navigate } from 'react-router-dom';
+import { useModuleAllowed } from '@/shared/hooks/useModuleAllowed';
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { listAccounts, type Account } from '@/features/crm/api';
 import { MzIcon } from '@/features/projects/workspace/components/MzIcon';
 import { MizitoPageShell } from '@/modules/_shared/MizitoPageShell';
 
-export function CustomersModule() {
+function CustomersModuleContent() {
   const accountsQuery = useQuery({
     queryKey: ['customers-accounts'],
     queryFn: () => listAccounts({ limit: 200 }),
@@ -90,6 +92,14 @@ export function CustomersModule() {
       </section>
     </MizitoPageShell>
   );
+}
+
+/** Admin-set module access: a user without it is sent to the landing page (route refuses, nav hides). */
+export function CustomersModule() {
+  const { allowed, ready } = useModuleAllowed('customers');
+  if (!ready) return null;
+  if (!allowed) return <Navigate to="/" replace />;
+  return <CustomersModuleContent />;
 }
 
 export default CustomersModule;

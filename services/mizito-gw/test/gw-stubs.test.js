@@ -39,6 +39,6 @@ test('monitor user is object; tasksAssigned has user and total sub-charts',async
 });
 
 test('write endpoints are NOT stubbed (stay 404)',()=>{
-  for(const p of ['/api/workspace/setWorkspaceSettings','/api/workspace/updateTitle','/api/workspace/updateUserPermission','/api/deal/update','/api/payment/update'])
+  for(const p of ['/api/workspace/updateTitle','/api/workspace/updateUserPermission','/api/deal/update','/api/payment/update'])
     assert.equal(routes[p],undefined,p);
 });
