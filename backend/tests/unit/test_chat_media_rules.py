@@ -68,3 +68,11 @@ def test_gif_and_garbage_untouched():
     Image.new("RGB", (2000, 2000)).save(b, "GIF")
     assert shrink_image(b.getvalue()) == (b.getvalue(), None)
     assert shrink_image(b"not an image") == (b"not an image", None)
+
+
+def test_over_pixel_cap_keeps_original(monkeypatch):
+    from app.core import image_shrink
+
+    monkeypatch.setattr(image_shrink, "MAX_PIXELS", 100)
+    data = _img("JPEG", (400, 300))
+    assert shrink_image(data) == (data, None)

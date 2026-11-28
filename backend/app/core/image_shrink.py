@@ -9,6 +9,7 @@ logger = logging.getLogger(__name__)
 
 MAX_SIDE = 1280
 QUALITY = 75
+MAX_PIXELS = 64 * 1024 * 1024  # same cap as documents.service.MAX_PHOTO_PIXELS; above it the original is kept
 
 
 def shrink_image(data: bytes, *, allow_png_to_jpeg: bool = True) -> tuple[bytes, str | None]:
@@ -24,6 +25,8 @@ def shrink_image(data: bytes, *, allow_png_to_jpeg: bool = True) -> tuple[bytes,
         with Image.open(BytesIO(data)) as img:
             fmt = img.format
             if fmt not in ("JPEG", "PNG", "WEBP") or getattr(img, "is_animated", False):
+                return data, None
+            if img.width * img.height > MAX_PIXELS:
                 return data, None
             img.load()
             img = ImageOps.exif_transpose(img)

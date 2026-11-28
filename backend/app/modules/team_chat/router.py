@@ -175,8 +175,8 @@ async def post_message(
     payload: CurrentUserPayload,
     svc: TeamChatService = Depends(_svc),
 ) -> MessageResponse:
-    room = await svc.get_room(room_id)
-    if payload and payload.get("role") != "admin" and room and room.project_id:
+    room = await svc.require_access(room_id, uuid.UUID(str(user_id)))
+    if payload and payload.get("role") != "admin" and room.project_id:
         caps = await get_project_caps(session, user_id, room.project_id)
         if "chat.write" not in caps:
             raise HTTPException(
