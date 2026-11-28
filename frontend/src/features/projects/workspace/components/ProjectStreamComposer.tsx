@@ -544,8 +544,7 @@ export function ProjectStreamComposer({
                     <MzIcon name="alternate_email" size={14} className="shrink-0" />
                     <span>منشن همکار یا وظیفه</span>
                   </button>
-                  {projectId && (
-                  <>
+                  {(projectId || roomId) && (
                   <button
                     type="button"
                     role="menuitem"
@@ -560,6 +559,9 @@ export function ProjectStreamComposer({
                     <MzIcon name="attach_file" size={14} className="shrink-0" />
                     <span>پیوست عکس یا فایل</span>
                   </button>
+                  )}
+                  {projectId && (
+                  <>
                   <button
                     type="button"
                     role="menuitem"
