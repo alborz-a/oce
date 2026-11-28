@@ -17,8 +17,15 @@ function row(c,l){const o=c.J(c.T.letter);o._id=o.msg_id=hex(l.id);o.from=l.send
   o.send_date=c.iso(l.sent_at);o.count=1;o.attachments_count=l.attachments_count||0;o.unread=!!l.unread;o.thread=hex(l.thread_id);o.labels=[];o.dialogs=[];
   const s=secOf(c,l);if(s)o.secretariat=s;else delete o.secretariat;return o}
 // hex (24 chars) -> uuid, only through lists OCE returned for this user
-async function recipientUuids(c,hexIds){const r=await c.oce.get('/correspondence/recipients/');const a=Array.isArray(r)?r:(r.items||[]);const out=[];
-  for(const h of hexIds){const u=a.find(x=>hex(x.id)===String(h));if(!u)return null;out.push(u.id)}return out}
+// hex (24 chars) -> uuid. Own id is always valid (letter to myself); others through the picker list, then the full colleague list (picker list is capped at 50 by name).
+async function recipientUuids(c,hexIds){const me=c.me&&c.me.hexId;let pick=null,col=null;const out=[];
+  for(let h of hexIds){h=String(h);
+    if(me&&h===me){out.push(c.me.id);continue}
+    if(!pick){const r=await c.oce.get('/correspondence/recipients/?limit=50');pick=Array.isArray(r)?r:(r.items||[])}
+    let u=pick.find(x=>hex(x.id)===h);
+    if(!u){if(!col){const r=await c.oce.get('/team-chat/colleagues/');col=Array.isArray(r)?r:(r.items||[])}u=col.find(x=>hex(x.id)===h)}
+    if(!u)return null;out.push(u.id)}
+  return out}
 async function letterUuid(c,h){for(const box of ['inbox','outbox','archived','paraph']){const l=(await mailbox(c,box)).find(x=>hex(x.id)===String(h)||hex(x.thread_id)===String(h));if(l)return l}return null}
 const person=(p,seen)=>({user:hex(p.user_id),unread:!seen,_id:hex(p.user_id),seen_date:null});
 function msgRow(c,m,l,i){const d=LS.senderOf(hex(m.id));return {_id:hex(m.id),from:d?d.id:(m.sender_user_id?hex(m.sender_user_id):''),to:(m.recipients||[]).map(p=>person(p,true)),receivers:(m.recipients||[]).map(p=>hex(p.user_id)),subject:l.subject,
@@ -84,4 +91,4 @@ routes['/api/inbox/getInbox']=async c=>{const q=String(c.b.search_str||'').trim(
   const n=s=>String(s||'').replace(/[يى]/g,'ی').replace(/ك/g,'ک').replace(/[۰-۹]/g,d=>d.charCodeAt(0)-0x6f0).toLowerCase(),k=n(q),seen=new Set(),all=[];
   for(const box of ['inbox','outbox','archived'])for(const r of await inboxList(Object.assign({},c,{b:Object.assign({},c.b,{mode:box,search_str:undefined})})))if(!seen.has(r.thread||r._id)&&(n(r.subject).includes(k)||n(r.raw_content||r.short_content).includes(k))){seen.add(r.thread||r._id);all.push(r)}
   all.sort((a,b)=>String(b.send_date||'').localeCompare(String(a.send_date||'')));const off=Math.max(0,Number(c.b.offset)||0);return all.slice(off,off+10)};
-module.exports={routes,parseNumber,secOf,mzNames};
+module.exports={routes,parseNumber,secOf,mzNames,recipientUuids};

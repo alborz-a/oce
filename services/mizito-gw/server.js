@@ -20,7 +20,7 @@ const HOSTS=/https?:\/\/(?:[a-z0-9-]+\.)*mizito\.ir/gi;
 const MAXBODY=+process.env.MAX_API_BODY||2097152;
 const SEC={'x-content-type-options':'nosniff','x-frame-options':'SAMEORIGIN','referrer-policy':'same-origin'};
 const text=t=>/javascript|html|json|manifest|css/.test(t);
-function proc(body,type){if(!text(type||''))return body;body=Buffer.isBuffer(body)?body.toString():body;if(typeof body==='string'){if(/manifest/.test(type))body=brand.manifest(body,BASE);else if(/json/.test(type))body=brand.brand(body);else{body=brand.brandStatic(body);if(/javascript|html|css/.test(type))body=brand.neutralLinks(body).replace(ABS,'$1'+BASE+'/$2');if(/javascript/.test(type))body=require('./lib/emoji').patch(body,BASE)}}return body}
+function proc(body,type){if(!text(type||''))return body;body=Buffer.isBuffer(body)?body.toString():body;if(typeof body==='string'){if(/manifest/.test(type))body=brand.manifest(body,BASE);else if(/json/.test(type))body=brand.brand(body);else{body=brand.brandStatic(body);if(/javascript|html|css/.test(type))body=brand.neutralLinks(body).replace(ABS,'$1'+BASE+'/$2');if(/javascript/.test(type)){body=require('./lib/emoji').patch(body,BASE);body=require('./lib/letter-send-patch').patch(body)}}}return body}
 function send(res,code,body,type,extra){if(code===200)body=proc(body,type);
   res.writeHead(code,Object.assign({'content-type':type||'text/plain','cache-control':'no-store'},SEC,extra||{}));res.end(body)}
 // Static files (never API, never index.html): processed once per file+mtime, ETag/304, gzip, browser cache. URL with gw=<version> is immutable (version bumps each deploy); the rest revalidates after 1 h.
