@@ -37,16 +37,22 @@ function raw(req,res,p,ctxlib,json){
 async function sendMedia(c,chat,room){
   const m=c.b.media||{};const cid=(m.photo&&m.photo.photo_medium&&m.photo.photo_medium.content)||(m.document&&m.document.content);
   const p=PENDING.get(cid);if(!p||p.user!==c.me.hexId)throw new Error('unknown content');
-  if(!room.project_id)throw new Error('room has no project');
   const t=c.oce.token,image=isImg(p.mime,p.name),text=plain(c.b.message);
   const mk=cap=>{const fd=new FormData();if(cap)fd.append('caption',cap);fd.append('file',new Blob([p.buf],{type:p.mime}),p.name);return fd};
   const H={authorization:'Bearer '+t};
-  const dr=await fetch(BASE+'/api/v1/documents/upload/?project_id='+room.project_id+'&category='+(image?'photo':'other'),{method:'POST',headers:H,body:mk()});
-  if(!dr.ok)throw new Error('oce document upload '+dr.status);const doc=await dr.json();
-  let photoId=null;
-  if(image){const pr=await fetch(BASE+'/api/v1/documents/photos/upload/?project_id='+room.project_id,{method:'POST',headers:H,body:mk(text||p.name)});if(pr.ok)photoId=(await pr.json()).id}
+  // RSD-1.8+: room-authorised upload (any room; stored in the room's project or MZ-GENERAL). Older backend: 404 -> project path.
+  let doc=null,photoId=null,roomFile=false;
+  const rr=await fetch(BASE+'/api/v1/team-chat/rooms/'+room.id+'/files/?category='+(image?'photo':'other'),{method:'POST',headers:H,body:mk()});
+  if(rr.ok){doc=await rr.json();roomFile=true}
+  else if(rr.status===401)throw new Unauthorized('oce 401');
+  else if(!room.project_id||(rr.status!==404&&rr.status!==405))throw new Error('oce room file upload '+rr.status);
+  else{
+    const dr=await fetch(BASE+'/api/v1/documents/upload/?project_id='+room.project_id+'&category='+(image?'photo':'other'),{method:'POST',headers:H,body:mk()});
+    if(!dr.ok)throw new Error('oce document upload '+dr.status);doc=await dr.json();
+    if(image){const pr=await fetch(BASE+'/api/v1/documents/photos/upload/?project_id='+room.project_id,{method:'POST',headers:H,body:mk(text||p.name)});if(pr.ok)photoId=(await pr.json()).id}
+  }
   const sha=crypto.createHash('sha256').update(p.buf).digest('hex');
-  const msg=await c.oce.post('/team-chat/rooms/'+room.id+'/messages/',{text,reply_to_id:null,document_ids:[doc.id],mentions:[],metadata:{files:[{document_id:doc.id,photo_id:photoId,name:p.name,mime:p.mime,size:p.buf.length,sha256:sha}]}});
+  const msg=await c.oce.post('/team-chat/rooms/'+room.id+'/messages/',{text,reply_to_id:null,document_ids:[doc.id],mentions:[],metadata:{files:[{document_id:doc.id,photo_id:photoId,room_file:roomFile||undefined,name:p.name,mime:p.mime,size:p.buf.length,sha256:sha}]}});
   require('../lib/cache').drop(t,'msg:'+room.id);PENDING.delete(cid);return expand(msg,0,chat.message)[0];
 }
 
@@ -57,8 +63,8 @@ function expand(m,idx,base){
   const files=m.metadata&&Array.isArray(m.metadata.files)?m.metadata.files:null;
   return ids.map((id,i)=>{
     const f=files&&files.find(x=>x.document_id===id);const meta=f||META.get(id)||{};
-    const image=f?(isImg(f.mime,f.name)&&!!f.photo_id):(META.has(id)?isImg(meta.mime,meta.name):true);
-    const content=f?(f.photo_id?'ph-'+hex32(f.photo_id):'dl-'+hex32(f.document_id)):'ph-'+hex32(id);
+    const image=f?(isImg(f.mime,f.name)&&(!!f.photo_id||!!f.room_file)):(META.has(id)?isImg(meta.mime,meta.name):true);
+    const content=f?(f.photo_id?'ph-'+hex32(f.photo_id):(f.room_file&&image?'cf-'+hex32(f.document_id):'dl-'+hex32(f.document_id))):'ph-'+hex32(id);
     const o=Object.assign({},b,{_id:i?b._id+'-'+i:b._id,message:''});
     const media=mediaObj(content,meta.name||'file',meta.mime,meta.size||-1,image);media.caption=i?'':(m.text||'');o.media=media;return o});
 }
@@ -97,8 +103,11 @@ async function phFetch(c,uuid){
 async function cdn(c,name){
   let m;
   if((m=/^(gw[0-9a-f]{24})$/.exec(name))){const f=PENDING.get(m[1]);return f&&f.user===c.me.hexId?{type:safeImg(f.mime),body:f.buf,headers:SAFE_HDR}:{status:404}}
+  if((m=/^(?:dl\/)?cf-([0-9a-f]{32})$/.exec(name))){ // chat image through room access
+    const r=await c.oce.raw('/team-chat/files/'+uuidOf(m[1])+'/');return {type:safeImg(r.headers.get('content-type')),body:Buffer.from(await r.arrayBuffer()),headers:{...SAFE_HDR,'cache-control':'private, max-age=3600'}};
+  }
   if((m=/^dl\/dl-([0-9a-f]{32})$/.exec(name))||(m=/^dl-([0-9a-f]{32})$/.exec(name))){
-    const r=await c.oce.raw('/documents/'+uuidOf(m[1])+'/download/');const body=Buffer.from(await r.arrayBuffer());
+    const r=await c.oce.raw('/team-chat/files/'+uuidOf(m[1])+'/').catch(()=>c.oce.raw('/documents/'+uuidOf(m[1])+'/download/'));const body=Buffer.from(await r.arrayBuffer());
     const cd=r.headers.get('content-disposition')||'';const nm=(cd.match(/filename\*?=(?:UTF-8'')?"?([^";]+)/i)||[])[1]||'download.bin';
     return {type:'application/octet-stream',body,headers:{...SAFE_HDR,'content-name':encodeURI(decodeURIComponent(nm)),'content-disposition':'attachment; filename="'+encodeURIComponent(decodeURIComponent(nm))+'"'}};
   }

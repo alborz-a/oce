@@ -1,7 +1,7 @@
 // Offline tests: gateway against a mock OCE. No real tokens, no network beyond 127.0.0.1. Run: node --test test/
 const test=require('node:test'),assert=require('node:assert'),http=require('http'),fs=require('fs'),os=require('os'),path=require('path'),vm=require('vm'),WS=require('ws');
 const TOK={tokA:{id:'aaaaaaaa-0000-0000-0000-000000000001',role:'staff',full_name:'A One'},tokB:{id:'bbbbbbbb-0000-0000-0000-000000000002',role:'staff',full_name:'B Two'}};
-const ROOM_A='11111111-1111-1111-1111-111111111111';
+const ROOM_A='11111111-1111-1111-1111-111111111111',DOC_A='22222222-2222-2222-2222-222222222222';
 let gw,oce,GW,hits=[];
 const mirror=fs.mkdtempSync(path.join(os.tmpdir(),'gwm-'));fs.writeFileSync(path.join(mirror,'index.html'),'<head></head>x');fs.writeFileSync(path.join(mirror,'c_.js'),'cache_id:"1.0.4-1"');
 fs.mkdirSync(path.join(mirror,'assets/img'),{recursive:true});fs.writeFileSync(path.join(mirror,'assets/img/person-logo.png'),'PNG');
@@ -11,6 +11,9 @@ function mock(){return new Promise(ok=>{oce=http.createServer((req,res)=>{
   if(!u)return j(401,{});
   const p=req.url.replace('/api/v1','').split('?')[0];
   if(p==='/users/me')return j(200,u);
+  if(req.method==='POST'&&p==='/team-chat/rooms/'+ROOM_A+'/files/')return j(tok==='tokA'?201:404,{id:DOC_A,name:'f.png',mime_type:'image/png',size:10,project_id:'d4665ee3-30a7-427c-9e43-e0d541caa03e'});
+  if(req.method==='POST'&&p==='/team-chat/rooms/'+ROOM_A+'/messages/'){let bd='';req.on('data',d=>bd+=d);req.on('end',()=>{hits.push('MSGBODY '+bd);j(201,{id:'99999999-0000-0000-0000-000000000009',room_id:ROOM_A,author_id:TOK.tokA.id,text:'',created_at:new Date().toISOString(),document_ids:[DOC_A],metadata:JSON.parse(bd).metadata})});return}
+  if(p==='/team-chat/files/'+DOC_A+'/')return j(tok==='tokA'?200:404,'PNGDATA','image/png');
   if(p==='/team-chat/rooms/')return j(200,tok==='tokA'?[{id:ROOM_A,kind:'group',name:'g',member_ids:[TOK.tokA.id],project_id:null}]:[]);
   if(p==='/team-chat/colleagues/')return j(200,[{id:'cccccccc-0000-0000-0000-000000000003',full_name:'C Three',avatar_url:'/api/v1/documents/evil/file/'},{id:'dddddddd-0000-0000-0000-000000000004',full_name:'D Four',avatar_url:'//evil.example/x'}]);
   if(p==='/documents/evil/file/')return j(200,'<script>alert(1)</script>','text/html');
@@ -81,6 +84,18 @@ test('profile: updatePhoto sends the uploaded image to OCE avatar (PUT), removeP
   assert.equal(JSON.parse((await api('profile/removePhoto','tokA')).body).success,true);assert.ok(hits.some(h=>h.startsWith('DELETE /api/v1/users/me/avatar/ tokA')));
   const sec=JSON.parse((await api('profile/getProfileSecurity','tokA')).body);assert.deepEqual(sec.login_active_sessions,[]);
   assert.equal(JSON.parse((await api('profile/getEmailInfo','tokA')).body).email_readonly,true);
+});
+test('send an image in a room without project: room upload route, message links the document, recipient reads it through the room',async()=>{
+  const bd='XB3',body=Buffer.concat([Buffer.from('--'+bd+'\r\nContent-Disposition: form-data; name="upload"; filename="p.png"\r\nContent-Type: image/png\r\n\r\n'),Buffer.alloc(10,65),Buffer.from('\r\n--'+bd+'--\r\n')]);
+  const up=await raw('/api/content/upload',{method:'POST',headers:{authorization:'Bearer tokA','content-type':'multipart/form-data; boundary='+bd,'content-length':body.length},body});
+  const media=JSON.parse(up.body);hits.length=0;
+  const r=await api('chat/send','tokA',{dialog:ROOM_A.replace(/-/g,'').slice(0,24),message:'',media});
+  assert.equal(r.status,200,r.body);
+  assert.ok(hits.some(h=>h.startsWith('POST /api/v1/team-chat/rooms/'+ROOM_A+'/files/')),'room upload used');
+  const mb=hits.find(h=>h.startsWith('MSGBODY '));assert.ok(mb&&mb.includes(DOC_A)&&mb.includes('room_file'));
+  const o=JSON.parse(r.body);assert.match(JSON.stringify(o),/cf-22222222222222222222222222222222/);
+  const img=await raw('/cdn/cf-22222222222222222222222222222222',{headers:{authorization:'Bearer tokA'}});assert.equal(img.status,200);assert.equal(img.headers['content-type'],'image/png');
+  const none=await raw('/cdn/cf-22222222222222222222222222222222',{headers:{authorization:'Bearer tokB'}});assert.notEqual(none.status,200); // mock answers 404 -> never the file
 });
 test('oversized /api body -> 413',async()=>{
   const r=await raw('/api/chat/send',{method:'POST',headers:{authorization:'Bearer tokA'},body:'{"a":"'+'x'.repeat(2200000)+'"}'});assert.equal(r.status,413)});
