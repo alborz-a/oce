@@ -1,6 +1,6 @@
 // Offline tests: gateway against a mock OCE. No real tokens, no network beyond 127.0.0.1. Run: node --test test/
 const test=require('node:test'),assert=require('node:assert'),http=require('http'),fs=require('fs'),os=require('os'),path=require('path'),vm=require('vm'),WS=require('ws');
-const TOK={tokA:{id:'aaaaaaaa-0000-0000-0000-000000000001',role:'staff',full_name:'A One'},tokB:{id:'bbbbbbbb-0000-0000-0000-000000000002',role:'staff',full_name:'B Two'}};
+const TOK={tokA:{id:'aaaaaaaa-0000-0000-0000-000000000001',role:'staff',full_name:'A One',avatar_url:'/api/v1/users/aaaaaaaa-0000-0000-0000-000000000001/avatar?v=1'},tokB:{id:'bbbbbbbb-0000-0000-0000-000000000002',role:'staff',full_name:'B Two'}};
 const ROOM_A='11111111-1111-1111-1111-111111111111',DOC_A='22222222-2222-2222-2222-222222222222';
 let gw,oce,GW,hits=[];
 const mirror=fs.mkdtempSync(path.join(os.tmpdir(),'gwm-'));fs.writeFileSync(path.join(mirror,'index.html'),'<head></head>x');fs.writeFileSync(path.join(mirror,'c_.js'),'cache_id:"1.0.4-1"');
@@ -96,6 +96,11 @@ test('send an image in a room without project: room upload route, message links 
   const o=JSON.parse(r.body);assert.match(JSON.stringify(o),/cf-22222222222222222222222222222222/);
   const img=await raw('/cdn/cf-22222222222222222222222222222222',{headers:{authorization:'Bearer tokA'}});assert.equal(img.status,200);assert.equal(img.headers['content-type'],'image/png');
   const none=await raw('/cdn/cf-22222222222222222222222222222222',{headers:{authorization:'Bearer tokB'}});assert.notEqual(none.status,200); // mock answers 404 -> never the file
+});
+test('own avatar: caller missing from own colleague list still gets a photo',async()=>{
+  const r=JSON.parse((await api('workspace/getUsers','tokA')).body);const me=r.users.find(u=>u._id==='aaaaaaaa0000000000000000');
+  assert.ok(me&&me.photo&&me.photo.photo_medium.content==='av-aaaaaaaa0000000000000000',JSON.stringify(me&&me.photo));
+  const b=JSON.parse((await api('workspace/getUsers','tokB')).body);const a2=b.users.find(u=>u._id==='bbbbbbbb0000000000000000');assert.ok(!a2||!a2.photo);// B has no avatar: still initials
 });
 test('oversized /api body -> 413',async()=>{
   const r=await raw('/api/chat/send',{method:'POST',headers:{authorization:'Bearer tokA'},body:'{"a":"'+'x'.repeat(2200000)+'"}'});assert.equal(r.status,413)});
