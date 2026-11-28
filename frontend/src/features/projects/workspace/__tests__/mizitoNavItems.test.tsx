@@ -1,5 +1,8 @@
 import '@testing-library/jest-dom/vitest';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+const gw = vi.hoisted(() => ({ value: { ready: true, crm: true, monitoring: true } }));
+vi.mock('@/shared/hooks/useGwAccess', () => ({ useGwAccess: () => gw.value }));
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { MizitoNav } from '../components/MizitoNav';
@@ -34,5 +37,19 @@ describe('MizitoNav drawer items', () => {
       expect(link).toHaveTextContent(item.label);
       expect(link?.querySelector('.mz-icon')?.textContent).toBe(item.icon);
     });
+  });
+
+  it('hides customer file and monitoring without gateway access', () => {
+    gw.value = { ready: true, crm: false, monitoring: false };
+    useProjectContextStore.getState().clearProject();
+    render(
+      <MemoryRouter>
+        <MizitoNav />
+      </MemoryRouter>,
+    );
+    expect(screen.getAllByRole('link')).toHaveLength(7);
+    expect(screen.queryByText('پرونده مشتریان')).toBeNull();
+    expect(screen.queryByText('مانیتورینگ')).toBeNull();
+    gw.value = { ready: true, crm: true, monitoring: true };
   });
 });

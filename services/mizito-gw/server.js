@@ -52,7 +52,7 @@ const srv=http.createServer((req,res)=>{
       if(req.method==='OPTIONS')return send(res,204,'');
       const h=routes[p];if(!h)return json(res,404,{error:'not implemented in gateway',path:p});
       try{const c=await ctxlib.make(req,Buffer.concat(chunks).toString());if(!require('./lib/access').allowed(c,p))return json(res,403,{error:'forbidden'});if(require('./lib/private-rooms').hiddenId(c,c.b.dialog))return json(res,404,{error:'not found'});return json(res,200,await h(c))}
-      catch(e){if(e instanceof Unauthorized)return json(res,401,{error:'unauthorized'});console.log('ERR',p,e.message);return json(res,500,{error:'upstream'})}
+      catch(e){if(e instanceof Unauthorized)return json(res,401,{error:'unauthorized'});console.log('ERR',p,e.message);if(e.message==='forbidden')return json(res,403,{error:'forbidden'});return json(res,500,{error:'upstream'})}
     });return;
   }
   if(p.startsWith('/cdn/cover/'))return require('./modules/cover').handle(res,p.slice('/cdn/cover/'.length),{make:()=>ctxlib.make(req,'')});

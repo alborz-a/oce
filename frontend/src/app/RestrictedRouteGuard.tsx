@@ -7,6 +7,7 @@ import { isRestrictedRouteAllowed } from './restrictedRoutes';
 import { isAdminOnlyRoute } from './adminRoutes';
 import { isSystemAdminRole, isManagerRole, useIsNormalUser } from '@/shared/lib/systemAdmin';
 import { isNormalUserRouteAllowed } from './normalUserRoutes';
+import { useGwAccess } from '@/shared/hooks/useGwAccess';
 
 /**
  * In restricted mode a blocked route redirects to the user's project page.
@@ -23,8 +24,10 @@ export function RestrictedRouteGuard({ children }: { children: ReactNode }) {
   // Managers keep the OCE routes (owner order 2026-11-24): only non-manager normal users get the Mizito allowlist.
   const normal = useIsNormalUser() && !isManagerRole(role);
   // Normal users (not admin/manager) get the Mizito-only allowlist; admin and manager keep the existing rules.
+  const gw = useGwAccess();
+  const gatedKey = /^\/customers(?:\/|$)/.test(pathname) ? 'crm' : /^\/monitoring(?:\/|$)/.test(pathname) ? 'monitoring' : null;
   const blocked = normal
-    ? !isNormalUserRouteAllowed(pathname)
+    ? !isNormalUserRouteAllowed(pathname) || (gatedKey !== null && gw.ready && !gw[gatedKey])
     : (restricted && !isRestrictedRouteAllowed(pathname)) || adminBlocked;
 
   useEffect(() => {
@@ -42,6 +45,7 @@ export function RestrictedRouteGuard({ children }: { children: ReactNode }) {
   // Role not known yet: render nothing. The page element is never mounted, so
   // no OCE page can paint before the role decides (no flash, no lazy chunk fetch).
   if (!role) return null;
+  if (normal && gatedKey !== null && !gw.ready) return null; // gateway has not said yet: no page paints
   if (!blocked) return <>{children}</>;
   const id = activeId || firstId;
   if (id === null) return null; // still looking up the project
