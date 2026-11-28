@@ -347,12 +347,18 @@ class TeamChatService:
         q = select(Project.id).where(Project.project_code == GENERAL_PROJECT_CODE)
         return {r[0] for r in (await self.session.execute(q)).all()}
 
-    async def _check_documents(self, room: ChatRoom, document_ids: list[uuid.UUID], *, any_project: bool) -> None:
+    async def _check_documents(
+        self, room: ChatRoom, document_ids: list[uuid.UUID], *, any_project: bool, poster: uuid.UUID | None = None
+    ) -> None:
         if not document_ids:
             return
         from app.modules.documents.models import Document
 
-        rows = (await self.session.execute(select(Document.id, Document.project_id).where(Document.id.in_(document_ids)))).all()
+        rows = (
+            await self.session.execute(
+                select(Document.id, Document.project_id, Document.uploaded_by).where(Document.id.in_(document_ids))
+            )
+        ).all()
         found = {r[0]: r[1] for r in rows}
         if set(document_ids) - set(found):
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unknown document")
@@ -361,6 +367,36 @@ class TeamChatService:
         allowed = await self._allowed_document_projects(room)
         if any(p not in allowed for p in found.values()):
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Document is not in this room's project")
+        if poster is not None and not (room.kind == "project" and room.project_id is not None):
+            # a general-project file may only be attached by the person who uploaded it: stops a user linking
+            # someone else's document (letter attachment, other chat) into a room they can read
+            if any(r[2] != str(poster) for r in rows):
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Document was not uploaded by you")
+
+    async def upload_project_id(self, room: ChatRoom) -> uuid.UUID:
+        """Project that stores a file sent in ``room``: its own project, else the shared general project."""
+        if room.kind == "project" and room.project_id is not None:
+            return room.project_id
+        ids = await self._allowed_document_projects(room)
+        if not ids:
+            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="General project missing")
+        return next(iter(ids))
+
+    async def can_read_document(self, document_id: uuid.UUID, user_id: uuid.UUID) -> bool:
+        """True only when a message of a room the user can access links this document (no cross-room reads)."""
+        from sqlalchemy import String, cast
+
+        q = (
+            select(ChatMessage.room_id)
+            .where(cast(ChatMessage.document_ids, String).like(f'%"{document_id}"%'))
+            .distinct()
+            .limit(50)
+        )
+        for (rid,) in (await self.session.execute(q)).all():
+            room = await self.session.get(ChatRoom, rid)
+            if room is not None and await self.can_access(room, user_id):
+                return True
+        return False
 
     async def post_message(
         self,
@@ -382,7 +418,7 @@ class TeamChatService:
             ref = await self.session.get(ChatMessage, reply_to_id)
             if ref is None or ref.room_id != room_id:
                 raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Reply target not in this room")
-        await self._check_documents(room, document_ids, any_project=False)
+        await self._check_documents(room, document_ids, any_project=False, poster=user_id)
         msg = ChatMessage(
             room_id=room_id,
             author_id=user_id,

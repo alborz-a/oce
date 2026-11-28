@@ -379,3 +379,57 @@ async def test_hub_scrubs_dead_sockets():
     await hub.subscribe(d, {rid})
     assert await hub.broadcast(rid, {"event": "x"}) == 0
     assert hub.connection_count() == 0
+
+
+async def _general_doc(session, uploader):
+    from app.modules.documents.models import Document
+    from app.modules.projects.models import Project
+
+    gp = Project(name="عمومی", project_code=svc_mod.GENERAL_PROJECT_CODE, owner_id=ADMIN)
+    session.add(gp)
+    await session.flush()
+    doc = Document(project_id=gp.id, name="x.pdf", category="other", file_size=1, mime_type="", file_path="s3:z",
+                   uploaded_by=str(uploader))
+    session.add(doc)
+    await session.flush()
+    return gp, doc
+
+
+async def test_room_files_dm_member_reads_third_party_and_other_room_cannot(session):
+    s = TeamChatService(session)
+    gp, doc = await _general_doc(session, ALICE)
+    dm = await s.create_room("dm", "", [ALICE, BOB], ALICE)
+    assert await s.upload_project_id(dm) == gp.id  # no project -> general project, no membership needed
+    await s.post_message(dm.id, ALICE, "", None, [doc.id], [])
+    assert await s.can_read_document(doc.id, ALICE)
+    assert await s.can_read_document(doc.id, BOB)
+    assert not await s.can_read_document(doc.id, CAROL)  # not in the room: no read
+    # another DM never leaks it
+    other = await s.create_room("dm", "", [ALICE, CAROL], ALICE)
+    await s.post_message(other.id, ALICE, "hi", None, [], [])
+    assert not await s.can_read_document(doc.id, uuid.uuid4())
+    # a doc nobody linked is unreadable even for its uploader
+    _, lone = await _general_doc_extra(session, gp, ALICE)
+    assert not await s.can_read_document(lone.id, ALICE)
+
+
+async def _general_doc_extra(session, gp, uploader):
+    from app.modules.documents.models import Document
+
+    doc = Document(project_id=gp.id, name="y.pdf", category="other", file_size=1, mime_type="", file_path="s3:w",
+                   uploaded_by=str(uploader))
+    session.add(doc)
+    await session.flush()
+    return gp, doc
+
+
+async def test_room_files_only_uploader_can_attach_general_doc_and_project_room_uses_project(session):
+    s = TeamChatService(session)
+    gp, doc = await _general_doc(session, ALICE)
+    dm = await s.create_room("dm", "", [BOB, CAROL], BOB)
+    with pytest.raises(HTTPException) as e:  # BOB tries to attach ALICE's document into his DM
+        await s.post_message(dm.id, BOB, "", None, [doc.id], [])
+    assert e.value.status_code == 400
+    room = await s.project_room(P1, ALICE)
+    assert await s.upload_project_id(room) == P1
+    assert await s.can_read_document(doc.id, ALICE) is False  # unlinked
