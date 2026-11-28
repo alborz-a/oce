@@ -273,6 +273,7 @@ export function ProjectGroupTab({
       <ProjectStreamComposer
         projectId={projectId}
         roomId={room.room?.id}
+        roomKind={room.room?.kind}
         currentUser={currentUser}
         members={members}
         tasks={tasks}

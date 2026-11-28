@@ -368,7 +368,7 @@ export function buildStreamItems({
   const linkedDocIds = new Set<string>();
   const linkedPhotoIds = new Set<string>();
   const backfilledCommentIds = new Set<string>();
-  const items: StreamItem[] = [];
+  let items: StreamItem[] = [];
 
   for (const msg of roomMessages) {
     const sourceId = typeof msg.metadata?.source_id === 'string' ? msg.metadata.source_id : '';
@@ -757,10 +757,13 @@ export function buildStreamItems({
     return a.id.localeCompare(b.id);
   });
 
+  items = mergePhotoRuns(items);
+
   // Second pass: resolve replyTo across all items and aggregate reply counts.
   const itemById = new Map<string, StreamItem>();
   for (const item of items) {
     itemById.set(item.id, item);
+    for (const mid of item.mergedIds ?? []) itemById.set(mid, item);
     if (item.rawTaskActivity?.commentId) {
       itemById.set(item.rawTaskActivity.commentId, item);
     }
@@ -805,6 +808,39 @@ export function buildStreamItems({
   }
 
   return { allItems: items, replyCountsByItemId };
+}
+
+const PHOTO_RUN_MS = 2 * 60 * 1000;
+
+/**
+ * Folds consecutive photo-only chat messages of one sender within 2 minutes into one item,
+ * so old one-file-per-row history renders as one grid. Replies, reactions and quotes keep a
+ * message standalone; the first message of a run keeps the reply/react/delete target.
+ */
+export function mergePhotoRuns(sorted: StreamItem[]): StreamItem[] {
+  const mergeable = (x: StreamItem) =>
+    x.kind === 'photo' && Boolean(x.rawChatMessage) && !x.id.includes(':') && !x.quotedEntity && !x.rawChatMessage?.reply_to_id;
+  const out: StreamItem[] = [];
+  for (const it of sorted) {
+    const prev = out[out.length - 1];
+    if (
+      prev && mergeable(prev) && mergeable(it) &&
+      prev.authorId && prev.authorId === it.authorId &&
+      Object.keys(it.reactions ?? {}).length === 0 &&
+      !(it.text ?? '').trim() &&
+      Date.parse(it.createdAt) - Date.parse(prev.createdAt) <= PHOTO_RUN_MS
+    ) {
+      out[out.length - 1] = {
+        ...prev,
+        rawPhotos: [...(prev.rawPhotos ?? []), ...(it.rawPhotos ?? [])],
+        pendingPhotoIds: [...(prev.pendingPhotoIds ?? []), ...(it.pendingPhotoIds ?? [])],
+        mergedIds: [...(prev.mergedIds ?? []), it.id],
+      };
+      continue;
+    }
+    out.push(it);
+  }
+  return out;
 }
 
 export function filterStreamItems(

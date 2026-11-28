@@ -6,6 +6,7 @@ import { createTask, updateTask } from '@/features/tasks/api';
 import { toPersianDigits } from '@/shared/lib/jalali';
 import { assignableMembers, memberLabel } from '@/shared/lib/assignableMembers';
 import { rawFileQuotePreview } from '../lib/rawFileTag';
+import { CAPTION_HINT, captionRequiredFor, isCaptionValid } from '../lib/captionRule';
 import { UserAvatar } from '@/shared/ui/UserAvatar';
 import { JalaliDateInput } from '@/shared/ui/JalaliDateInput';
 import { isTopicConversationTask } from '../hooks/useProjectWorkspaceStats';
@@ -25,6 +26,8 @@ export interface ProjectStreamComposerProps {
   projectId: string;
   /** Chat room the files are sent to; room membership authorises the upload (DM/group have no project). */
   roomId?: string;
+  /** Room kind: project and group chats need a caption on every file send. */
+  roomKind?: string | null;
   currentUser?: {
     id: string;
     full_name?: string;
@@ -161,6 +164,7 @@ export function ProjectStreamComposer({
   onCancelReply,
   onSend,
   roomId,
+  roomKind,
   onTasksChanged,
   onMeetingsChanged,
 }: ProjectStreamComposerProps) {
@@ -248,9 +252,12 @@ export function ProjectStreamComposer({
     [projectId, roomId],
   );
 
+  const captionBlocked =
+    captionRequiredFor(roomKind) && attachments.length > 0 && !isCaptionValid(text);
+
   const handleSend = useCallback(async () => {
     const cleanText = text.trim();
-    if ((!cleanText && attachments.length === 0) || sending || uploading) return;
+    if ((!cleanText && attachments.length === 0) || sending || uploading || captionBlocked) return;
 
     setSending(true);
     setErrorMsg(null);
@@ -276,7 +283,7 @@ export function ProjectStreamComposer({
     } finally {
       setSending(false);
     }
-  }, [text, attachments, sending, uploading, replyTo, mentions, onSend, onCancelReply]);
+  }, [text, attachments, sending, uploading, captionBlocked, replyTo, mentions, onSend, onCancelReply]);
 
   const insertToken = (token: string, mentionedUserId?: string) => {
     setText((prev) => {
@@ -421,6 +428,12 @@ export function ProjectStreamComposer({
             </span>
           ))}
         </div>
+      )}
+
+      {captionBlocked && (
+        <p data-testid="composer-caption-hint" className="mb-1.5 text-[11px] text-[#b45309]">
+          {CAPTION_HINT}
+        </p>
       )}
 
       {errorMsg && (
@@ -754,7 +767,7 @@ export function ProjectStreamComposer({
             <button
               type="button"
               onClick={() => void handleSend()}
-              disabled={(!text.trim() && attachments.length === 0) || sending || uploading}
+              disabled={(!text.trim() && attachments.length === 0) || sending || uploading || captionBlocked}
               aria-label="ارسال پیام"
               data-testid="composer-send-btn"
               className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[#3078ab] text-white hover:brightness-95 disabled:bg-[#d5d8dc] disabled:text-[#909090]"

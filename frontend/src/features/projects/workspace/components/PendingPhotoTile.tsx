@@ -101,6 +101,12 @@ export async function fetchRoomFile(docId: string): Promise<RoomFile | null> {
 
 export interface PendingPhotoTileProps {
   photoId: string;
+  /** Square tile that fills a grid cell instead of the fixed 260x195 box. */
+  grid?: boolean;
+  /** «+N» cover when this is the last visible tile of a longer set. */
+  extra?: number;
+  /** Open the full-size url (blob or presigned) in the lightbox instead of a new tab. */
+  onOpen?: (url: string) => void;
 }
 
 /**
@@ -108,7 +114,7 @@ export interface PendingPhotoTileProps {
  * by id when it scrolls into view. Shows a skeleton while loading and
  * «تصویر در دسترس نیست» on failure, never a blank bubble.
  */
-export function PendingPhotoTile({ photoId }: PendingPhotoTileProps) {
+export function PendingPhotoTile({ photoId, grid, extra, onOpen }: PendingPhotoTileProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
   const [src, setSrc] = useState<string | null>(null);
@@ -157,14 +163,18 @@ export function PendingPhotoTile({ photoId }: PendingPhotoTileProps) {
 
   const openFull = () => {
     void getPhotoUrl(photoId, 'file').then((url) => {
-      if (url) window.open(url, '_blank', 'noopener,noreferrer');
+      if (!url) return;
+      if (onOpen) onOpen(url);
+      else window.open(url, '_blank', 'noopener,noreferrer');
     });
   };
 
   return (
     <div
       ref={ref}
-      className="im-entity-photo relative flex items-center justify-center bg-[#f2f4f7]"
+      className={`im-entity-photo relative flex items-center justify-center bg-[#f2f4f7] ${
+        grid ? '!aspect-square !h-auto !w-full' : ''
+      }`}
       data-testid={`pending-photo-${photoId}`}
       onClick={src ? openFull : undefined}
     >
@@ -173,7 +183,9 @@ export function PendingPhotoTile({ photoId }: PendingPhotoTileProps) {
           <img
             src={roomFile.url}
             alt={roomFile.name}
-            onClick={() => window.open(roomFile.url, '_blank', 'noopener,noreferrer')}
+            onClick={() =>
+              onOpen ? onOpen(roomFile.url) : window.open(roomFile.url, '_blank', 'noopener,noreferrer')
+            }
           />
         ) : (
           <a
@@ -202,6 +214,11 @@ export function PendingPhotoTile({ photoId }: PendingPhotoTileProps) {
           <MzIcon name="image" size={24} />
         </div>
       )}
+      {extra ? (
+        <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/50 text-base font-bold text-white">
+          +{extra.toLocaleString('fa-IR')}
+        </span>
+      ) : null}
     </div>
   );
 }
