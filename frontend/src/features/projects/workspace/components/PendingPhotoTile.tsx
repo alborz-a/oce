@@ -87,11 +87,11 @@ export async function fetchRoomFile(docId: string): Promise<RoomFile | null> {
     const plain = /filename="?([^";]+)"?/i.exec(cd);
     let name = 'فایل';
     try {
-      name = star ? decodeURIComponent(star[1]) : plain ? plain[1] : name;
+      name = star?.[1] ? decodeURIComponent(star[1]) : (plain?.[1] ?? name);
     } catch { /* keep default */ }
     const raw = await res.blob();
     // Pin the blob type: only fixed raster types are previewable; SVG/HTML/anything else is download-only.
-    const declared = (raw.type || res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    const declared = (raw.type || res.headers.get('content-type') || '').split(';')[0]?.trim().toLowerCase() ?? '';
     const mime = SAFE_RASTER.includes(declared) ? declared : 'application/octet-stream';
     return { url: URL.createObjectURL(new Blob([raw], { type: mime })), mime, name };
   } catch {
