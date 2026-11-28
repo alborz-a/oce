@@ -79,6 +79,7 @@ from app.modules.users.schemas import (
     SessionResponse,
     TokenResponse,
     UserAdminUpdate,
+    UserJobTitleUpdate,
     UserCreate,
     UserMeResponse,
     UserPreferencesResponse,
@@ -1871,6 +1872,25 @@ async def update_user(
         target = await service.get_user(user_id)
         fields["metadata_"] = _metadata_with_job_title(target.metadata_, title)
     user = await service.update_profile(user_id, **fields)
+    return redact_model(UserResponse.model_validate(user), subject_id=user.id, viewer_id=viewer_id)
+
+
+@router.patch(
+    "/{user_id}/job-title",
+    response_model=UserResponse,
+    dependencies=[Depends(RequirePermission("users.set_job_title"))],
+)
+async def update_user_job_title(
+    user_id: uuid.UUID,
+    data: UserJobTitleUpdate,
+    viewer_id: CurrentUserId,
+    service: UserService = Depends(_get_service),
+) -> UserResponse:
+    """Set only the organisational position (manager or admin); no other field is touched."""
+    target = await service.get_user(user_id)
+    user = await service.update_profile(
+        user_id, metadata_=_metadata_with_job_title(target.metadata_, data.job_title)
+    )
     return redact_model(UserResponse.model_validate(user), subject_id=user.id, viewer_id=viewer_id)
 
 

@@ -39,7 +39,7 @@ function indexHtml(raw){
 const MIZITO_URL_RE=/https?:\/\/(?:[a-z0-9-]+\.)*mizito\.ir[^"'\s)`]*/gi;
 function neutralLinks(s){return s.replace(MIZITO_URL_RE,'#')}
 // Manifest: Royal Star name, icons served from overrides.
-function manifest(raw,base){try{const m=JSON.parse(raw);m.name=FA;m.short_name=FA;m.lang='fa';m.dir='rtl';m.start_url=(base||'')+'/';m.scope=(base||'')+'/';if(Array.isArray(m.icons))m.icons=m.icons.map(i=>Object.assign({},i,{src:typeof i.src==='string'&&i.src.startsWith('/')&&!i.src.startsWith('//')?(base||'')+i.src:i.src}));return JSON.stringify(m)}catch(e){return raw}}
+function manifest(raw,base){try{const m=JSON.parse(raw);m.name=FA;m.short_name=FA;m.lang='fa';m.dir='rtl';m.start_url='/';m.scope='/';if(Array.isArray(m.icons))m.icons=m.icons.map(i=>Object.assign({},i,{src:typeof i.src==='string'&&i.src.startsWith('/')&&!i.src.startsWith('//')?(base||'')+i.src:i.src}));return JSON.stringify(m)}catch(e){return raw}}
 // cache_id gate: Mizito reloads in a loop unless workspace/userId client_version == Config.App.cache_id.
 // first API call of a page load (workspace/userId): start the heavy OCE lists in the background so dashboard calls hit warm caches
 const WARMED=new Map();
