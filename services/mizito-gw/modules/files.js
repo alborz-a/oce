@@ -64,7 +64,7 @@ function expand(m,idx,base){
   return ids.map((id,i)=>{
     const f=files&&files.find(x=>x.document_id===id);const meta=f||META.get(id)||{};
     const image=f?(isImg(f.mime,f.name)&&(!!f.photo_id||!!f.room_file)):(META.has(id)?isImg(meta.mime,meta.name):true);
-    const content=f?(f.photo_id?'ph-'+hex32(f.photo_id):(f.room_file&&image?'cf-'+hex32(f.document_id):'dl-'+hex32(f.document_id))):'ph-'+hex32(id);
+    const content=f?(f.photo_id?'ph-'+hex32(f.photo_id):(f.room_file&&image?'cf-'+hex32(f.document_id):'dl-'+hex32(f.document_id))):(meta.room?(image?'cf-':'dl-')+hex32(id):'ph-'+hex32(id));
     const o=Object.assign({},b,{_id:i?b._id+'-'+i:b._id,message:''});
     const media=mediaObj(content,meta.name||'file',meta.mime,meta.size||-1,image);media.caption=i?'':(m.text||'');o.media=media;return o});
 }
@@ -72,7 +72,13 @@ function expand(m,idx,base){
 async function prefetch(c,list){
   const ids=[...new Set((list||[]).flatMap(m=>(m.metadata&&m.metadata.files)?[]:(m.document_ids||[])))].filter(i=>!META.has(i)).slice(0,60);
   await Promise.all(ids.map(async id=>{try{const j=await c.oce.get('/documents/photos/'+id);
-    META.set(id,{name:j.filename||j.file_name||j.name||(j.file_path||'').split('/').pop()||'',mime:j.mime_type||j.content_type||'',size:j.file_size||-1})}catch(e){}}));
+    META.set(id,{name:j.filename||j.file_name||j.name||(j.file_path||'').split('/').pop()||'',mime:j.mime_type||j.content_type||'',size:j.file_size||-1})}catch(e){
+    // not a project photo: a DM/group room file sent without metadata. Ask the room-authorised route (1 byte) for its name/type/size.
+    try{const r=await fetch(BASE+'/api/v1/team-chat/files/'+id+'/',{headers:{authorization:'Bearer '+c.oce.token,range:'bytes=0-0'},signal:AbortSignal.timeout(8000)});
+      if(r.ok){const cd=r.headers.get('content-disposition')||'';const nm=(cd.match(/filename\*?=(?:UTF-8'')?"?([^";]+)/i)||[])[1]||'file';
+        let name=nm;try{name=decodeURIComponent(nm)}catch(_){}
+        const tot=/\/(\d+)$/.exec(r.headers.get('content-range')||'');
+        META.set(id,{name,mime:(r.headers.get('content-type')||'').split(';')[0],size:tot?+tot[1]:-1,room:true})}}catch(_){}}}));
 }
 
 const SAFE_HDR={'x-content-type-options':'nosniff','content-security-policy':"sandbox; default-src 'none'"};

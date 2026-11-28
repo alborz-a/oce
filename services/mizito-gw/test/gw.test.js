@@ -244,3 +244,12 @@ test('project dialog: getChatView enriches members from OCE project members',asy
   assert.equal(d._id,hex(RID));assert.equal(d.is_project_group,true);
   assert.deepEqual([...d.members].sort(),[hex(A),hex(B)].sort());
 });
+
+test('cdn download: rs_dl cookie authenticates GET /cdn/ only, never other methods or paths',()=>{
+  const {tokenOf}=require('../lib/ctx');
+  const mk=(method,url,h)=>({method,url,headers:h});
+  assert.equal(tokenOf(mk('GET','/_rs/cdn/dl/dl-aa',{cookie:'x=1; rs_dl=tokA'})),'tokA');
+  assert.equal(tokenOf(mk('POST','/_rs/cdn/dl/dl-aa',{cookie:'rs_dl=tokA'})),null);
+  assert.equal(tokenOf(mk('GET','/_rs/api/workspace/userId',{cookie:'rs_dl=tokA'})),null);
+  assert.equal(tokenOf(mk('GET','/_rs/cdn/x',{authorization:'Bearer tokB',cookie:'rs_dl=tokA'})),'tokB');
+});

@@ -16,7 +16,9 @@ try{document.cookie='oce_ui=1; Path=/; Max-Age=2592000; SameSite=Lax; Secure'}ca
 T=read();
 if(!T){toLogin();return}
 try{localStorage.setItem('token',T);sessionStorage.setItem('token',T)}catch(e){}
-function tok(){return read()||T}
+var lastDl='';function dlCookie(t){try{if(t&&t!==lastDl){lastDl=t;document.cookie='rs_dl='+encodeURIComponent(t)+'; Path=/_rs/cdn/; Max-Age=3600; SameSite=Strict; Secure'}}catch(e){}}
+function tok(){var t=read()||T;dlCookie(t);return t}
+dlCookie(T);
 function same(u){return typeof u==='string'&&((u.charAt(0)==='/'&&u.charAt(1)!=='/'&&u.charAt(1)!=='\\')||u===O||u.indexOf(O+'/')===0||u.indexOf(O+'?')===0)}
 function okSeen(){guardSet(false)}
 var f=window.fetch;if(f)window.fetch=function(a,b){if(typeof a==='string'&&same(a)){b=b||{};b.headers=Object.assign({},b.headers||{},{Authorization:'Bearer '+tok()})}
