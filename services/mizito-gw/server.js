@@ -30,7 +30,7 @@ function sendStatic(req,res,f,type,raw){let st;try{st=fs.statSync(f)}catch(e){re
   if(!e){const b=Buffer.from(proc(raw(),type));e={b,etag:'"'+crypto.createHash('sha1').update(b).digest('hex').slice(0,24)+'"',gz:/^(image|font)\//.test(type)||/woff/.test(type)?null:zlib.gzipSync(b,{level:6}),br:null};
     if(e.gz&&b.length>2048)zlib.brotliCompress(b,{params:{[zlib.constants.BROTLI_PARAM_QUALITY]:b.length>1e6?11:9,[zlib.constants.BROTLI_PARAM_SIZE_HINT]:b.length}},(er,r)=>{if(!er)e.br=r}); // br ready after a few s (10 MB bundle: ~35 s at q11, off the event loop); gzip meanwhile
     if(SCB+b.length>150e6){SC.clear();SCB=0}SC.set(k,e);SCB+=b.length}
-  const cc=/[?&]gw=/.test(req.url)?'public, max-age=31536000, immutable':'public, max-age=3600',h=Object.assign({'content-type':type,'cache-control':cc,etag:e.etag,vary:'Accept-Encoding'},SEC);
+  const cc=/[?&]gw=/.test(req.url)?'public, max-age=31536000, immutable':/manifest/.test(type)?'no-cache':'public, max-age=3600',h=Object.assign({'content-type':type,'cache-control':cc,etag:e.etag,vary:'Accept-Encoding'},SEC);
   if(req.headers['if-none-match']===e.etag){res.writeHead(304,h);return res.end()}
   const ae=req.headers['accept-encoding']||'',br=e.br&&/\bbr\b/.test(ae),gz=!br&&e.gz&&/\bgzip\b/.test(ae);if(br||gz)h['content-encoding']=br?'br':'gzip';const out=br?e.br:gz?e.gz:e.b;h['content-length']=out.length;res.writeHead(200,h);res.end(req.method==='HEAD'?undefined:out)}
 const json=(res,code,o)=>send(res,code,JSON.stringify(o),'application/json; charset=utf-8');

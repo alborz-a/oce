@@ -112,7 +112,8 @@ test('manifest icons carry the BASE prefix and Royal Star name',async()=>{
   fs.writeFileSync(path.join(mirror,'manifest.webmanifest'),JSON.stringify({name:'Mizito',short_name:'Mizito',icons:[{src:'/assets/img/icon-192.png',sizes:'192x192'},{src:'/assets/img/icon-512.png',sizes:'512x512'}]}));
   const r=await raw('/manifest.webmanifest');const m=JSON.parse(r.body);
   assert.strictEqual(m.name,'رویال استار');assert.strictEqual(m.short_name,'رویال استار');
-  for(const i of m.icons)assert.ok(i.src.startsWith('/_rs/assets/img/'),i.src);
+  for(const i of m.icons){assert.ok(i.src.startsWith('/_rs/assets/img/'),i.src);assert.match(i.src,/icon-v2-/)}
+  assert.match(String(r.headers['cache-control']),/no-cache/);
 });
 test('splash loader is blanked in served index (no logo, no text, no dots)',async()=>{
   const r=await raw('/_rs/');assert.strictEqual(r.status,200);
@@ -120,10 +121,10 @@ test('splash loader is blanked in served index (no logo, no text, no dots)',asyn
   assert.ok(/<base href="\/_rs\/">/.test(r.body));assert.ok(!/mizito\.svg|app-loading-title/.test(r.body));
 });
 test('office icons served from overrides (favicon, apple-touch 152/167, 192, 512)',async()=>{
-  for(const p of ['/assets/img/icons/icon_152.png','/assets/img/icons/icon_167.png','/assets/img/icon-192.png','/assets/img/icon-512.png','/assets/img/favicon.ico']){
+  for(const p of ['/assets/img/icons/icon-v2-152.png','/assets/img/icons/icon-v2-167.png','/assets/img/icon-v2-192.png','/assets/img/icon-v2-512.png','/assets/img/favicon-v2.ico']){
     const r=await raw(p);assert.strictEqual(r.status,200,p);assert.ok(r.body.length>100,p);
   }
-  const ico=await raw('/assets/img/favicon.ico');assert.match(String(ico.headers['content-type']),/image\/x-icon/);
+  const ico=await raw('/assets/img/favicon-v2.ico');assert.match(String(ico.headers['content-type']),/image\/x-icon/);
 });
 test('missing art images answer a 200 transparent placeholder, real files win, non-image stays 404',async()=>{
   const cc={'cache-control':'public, max-age=300'};

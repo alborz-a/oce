@@ -25,8 +25,10 @@ const GW_VER=require('../package.json').version||'1.4.0';
 const GW_DISP='RSD-'+GW_VER.split('.').slice(0,2).join('.');
 const SHIM=fs.readFileSync(path.join(__dirname,'..','shim','boot.js'),'utf8').replace('__OCE_LOGIN__',OCE_LOGIN).replace('__OLD_UI__',OLD?'1':'').replace('__OLD_BRAND__',OLDB?'1':'').replace('__BASE__',SECTION).replace('__GW_VER__',GW_VER).replace('__GW_DISP__',GW_DISP).replace('__HIDE_SEL__',HIDE_SEL.join(',').replace(/'/g,"\\'"));
 const LOGO_SVG='assets/img/royal-star-logo.svg';
+// Icon files are versioned (-v2) so no cached old icon URL is ever reused; rewrite the mirror's old names.
+function icons(s){return s.replace(/assets\/img\/favicon\.ico(\?v=\d+)?/g,'assets/img/favicon-v2.ico').replace(/assets\/img\/icon-(192|512)\.png/g,'assets/img/icon-v2-$1.png').replace(/assets\/img\/icons\/icon_(152|167)\.png/g,'assets/img/icons/icon-v2-$1.png')}
 function indexHtml(raw){
-  let s=raw.replace(/<head>/,'<head><style>'+HIDE_CSS+LOADER_CSS+'</style><script>'+SHIM+'</script>');
+  let s=icons(raw).replace(/<head>/,'<head><style>'+HIDE_CSS+LOADER_CSS+'</style><script>'+SHIM+'</script>');
   s=s.replace(/<script async src="https:\/\/www\.googletagmanager[\s\S]*?<\/script>\s*<script>[\s\S]*?<\/script>/,'');
   s=s.replace(/<script>[^<]*navigator\.serviceWorker\.register\([^)]*\/sw\.js[^)]*\)[^<]*<\/script>/gi,'');
   s=s.replace(/((?:src|href)=["'](?:c_\.js|a_\.js|app\.css)\?v=[^"'&]+)(["'])/g,'$1&gw='+GW_VER+'$2');
@@ -39,7 +41,7 @@ function indexHtml(raw){
 const MIZITO_URL_RE=/https?:\/\/(?:[a-z0-9-]+\.)*mizito\.ir[^"'\s)`]*/gi;
 function neutralLinks(s){return s.replace(MIZITO_URL_RE,'#')}
 // Manifest: Royal Star name, icons served from overrides.
-function manifest(raw,base){try{const m=JSON.parse(raw);m.name=FA;m.short_name=FA;m.lang='fa';m.dir='rtl';m.start_url='/';m.scope='/';if(Array.isArray(m.icons))m.icons=m.icons.map(i=>Object.assign({},i,{src:typeof i.src==='string'&&i.src.startsWith('/')&&!i.src.startsWith('//')?(base||'')+i.src:i.src}));return JSON.stringify(m)}catch(e){return raw}}
+function manifest(raw,base){try{const m=JSON.parse(icons(raw));m.name=FA;m.short_name=FA;m.lang='fa';m.dir='rtl';m.start_url='/';m.scope='/';if(Array.isArray(m.icons))m.icons=m.icons.map(i=>Object.assign({},i,{src:typeof i.src==='string'&&i.src.startsWith('/')&&!i.src.startsWith('//')?(base||'')+i.src:i.src}));return JSON.stringify(m)}catch(e){return raw}}
 // cache_id gate: Mizito reloads in a loop unless workspace/userId client_version == Config.App.cache_id.
 // first API call of a page load (workspace/userId): start the heavy OCE lists in the background so dashboard calls hit warm caches
 const WARMED=new Map();
