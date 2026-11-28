@@ -735,7 +735,7 @@ export function ProjectStreamComposer({
             </div>
 
             {/* File/Photo attachment button */}
-            {projectId && (
+            {(projectId || roomId) && (
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
