@@ -16,7 +16,7 @@ const plain=s=>String(s||'').replace(/<[^>]*>/g,'').trim();
 function sweep(){const n=Date.now();for(const [k,v] of PENDING)if(n-v.at>TTL)PENDING.delete(k)}
 function mediaObj(id,name,mime,size,image){
   if(image){const ph={_id:id,id,name,photo_medium:{content:id,size,w:800,h:800,content_key:id},photo_large:{content:id,size,w:800,h:800,content_key:id}};return {_:'messageMediaPhoto',photo:ph}}
-  return {_:'messageMediaDocument',document:{_id:id,id,name,size,mime_type:mime,content:id,file_name:name}};
+  return {_:'messageMediaDocument',document:{_id:id,id,name,size:size>0?size:0,mime_type:mime,content:id,file_name:name}}; // unknown size = 0: the client then hides the size line (-1 showed "-1 B")
 }
 const readBody=(req,max)=>new Promise((ok,no)=>{const c=[];let n=0;req.on('data',d=>{n+=d.length;if(n>max){c.length=0;req.removeAllListeners('data');req.resume();return no(Object.assign(new Error('too large'),{code:413}))}c.push(d)});req.on('end',()=>ok(Buffer.concat(c)));req.on('error',no)});
 
@@ -52,7 +52,7 @@ async function sendMedia(c,chat,room){
     if(image){const pr=await fetch(BASE+'/api/v1/documents/photos/upload/?project_id='+room.project_id,{method:'POST',headers:H,body:mk(text||p.name)});if(pr.ok)photoId=(await pr.json()).id}
   }
   const sha=crypto.createHash('sha256').update(p.buf).digest('hex');
-  const msg=await c.oce.post('/team-chat/rooms/'+room.id+'/messages/',{text,reply_to_id:null,document_ids:[doc.id],mentions:[],metadata:{files:[{document_id:doc.id,photo_id:photoId,room_file:roomFile||undefined,name:p.name,mime:p.mime,size:p.buf.length,sha256:sha}]}});
+  const msg=await c.oce.post('/team-chat/rooms/'+room.id+'/messages/',{text,reply_to_id:null,document_ids:[doc.id],mentions:[],metadata:Object.assign({files:[{document_id:doc.id,photo_id:photoId,room_file:roomFile||undefined,name:p.name,mime:p.mime,size:p.buf.length,sha256:sha}]},chat.echoMeta(c.b))});
   require('../lib/cache').drop(t,'msg:'+room.id);PENDING.delete(cid);return expand(msg,0,chat.message)[0];
 }
 
@@ -87,17 +87,19 @@ const phEvict=()=>{if(PH_CACHE.size<=PH_MAX)return;const now=Date.now();for(cons
 const phWait=()=>PH_SEM<PH_SEM_MAX?Promise.resolve():new Promise(r=>{const iv=setInterval(()=>{if(PH_SEM<PH_SEM_MAX){clearInterval(iv);r()}},50)});
 
 async function phFetch(c,uuid){
-  const cached=PH_CACHE.get(uuid);if(cached&&Date.now()-cached.at<PH_TTL)return cached;
-  if(PH_INFLIGHT.has(uuid))return PH_INFLIGHT.get(uuid);
+  // cache key includes the caller's token: a photo cached for one user is never served to another (OCE decides access per user)
+  const K=require('crypto').createHash('sha256').update(c.oce.token).digest('hex').slice(0,32)+':'+uuid;
+  const cached=PH_CACHE.get(K);if(cached&&Date.now()-cached.at<PH_TTL)return cached;
+  if(PH_INFLIGHT.has(K))return PH_INFLIGHT.get(K);
   const p=(async()=>{await phWait();PH_SEM++;try{
     const j=await c.oce.get('/documents/photos/'+uuid+'/file-url/');const url=j.url||j.file_url||j.download_url;
     let buf,ct;
     if(url&&/^https?:\/\//i.test(url)){const r=await fetch(url,{signal:AbortSignal.timeout(15000)});buf=Buffer.from(await r.arrayBuffer());ct=r.headers.get('content-type')}
     else{const r=await c.oce.raw('/documents/photos/'+uuid+'/file/');buf=Buffer.from(await r.arrayBuffer());ct=r.headers.get('content-type')}
     const entry={type:safeImg(ct),body:buf,headers:{...SAFE_HDR,'cache-control':'private, max-age=86400'},at:Date.now()};
-    PH_CACHE.set(uuid,entry);phEvict();return entry;
-  }finally{PH_SEM--;PH_INFLIGHT.delete(uuid)}})();
-  PH_INFLIGHT.set(uuid,p);return p;
+    PH_CACHE.set(K,entry);phEvict();return entry;
+  }finally{PH_SEM--;PH_INFLIGHT.delete(K)}})();
+  PH_INFLIGHT.set(K,p);return p;
 }
 // /cdn/<name> additions: pending preview, dl-<doc> stream, ph-<photo> stream when OCE has no presigned url. Returns {status,type,body,headers} or null.
 async function cdn(c,name){
@@ -113,6 +115,10 @@ async function cdn(c,name){
   }
   if((m=/^(?:dl\/)?ph-([0-9a-f]{32})$/.exec(name))){
     const u=uuidOf(m[1]);return phFetch(c,u);
+  }
+  if((m=/^(?:dl\/)?mf-([A-Za-z0-9_-]+)$/.exec(name))){ // imported chat file: presigned URL from OCE (checks the caller's project access)
+    const j=await c.oce.get('/documents/chat-file-url/?key='+encodeURIComponent(Buffer.from(m[1],'base64url').toString()));const url=j.url||j.file_url;
+    return url&&/^https?:\/\//i.test(url)?{redirect:url}:{status:404};
   }
   return null;
 }

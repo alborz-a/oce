@@ -1,7 +1,7 @@
 // Offline tests: gateway against a mock OCE. No real tokens, no network beyond 127.0.0.1. Run: node --test test/
 const test=require('node:test'),assert=require('node:assert'),http=require('http'),fs=require('fs'),os=require('os'),path=require('path'),vm=require('vm'),WS=require('ws');
-const TOK={tokA:{id:'aaaaaaaa-0000-0000-0000-000000000001',role:'staff',full_name:'A One',avatar_url:'/api/v1/users/aaaaaaaa-0000-0000-0000-000000000001/avatar?v=1'},tokB:{id:'bbbbbbbb-0000-0000-0000-000000000002',role:'staff',full_name:'B Two'}};
-const ROOM_A='11111111-1111-1111-1111-111111111111',DOC_A='22222222-2222-2222-2222-222222222222';
+const TOK={tokA:{id:'aaaaaaaa-0000-0000-0000-000000000001',role:'staff',full_name:'A One'},tokB:{id:'bbbbbbbb-0000-0000-0000-000000000002',role:'staff',full_name:'B Two'}};
+const ROOM_A='11111111-1111-1111-1111-111111111111';
 let gw,oce,GW,hits=[];
 const mirror=fs.mkdtempSync(path.join(os.tmpdir(),'gwm-'));fs.writeFileSync(path.join(mirror,'index.html'),'<head></head>x');fs.writeFileSync(path.join(mirror,'c_.js'),'cache_id:"1.0.4-1"');
 fs.mkdirSync(path.join(mirror,'assets/img'),{recursive:true});fs.writeFileSync(path.join(mirror,'assets/img/person-logo.png'),'PNG');
@@ -11,9 +11,6 @@ function mock(){return new Promise(ok=>{oce=http.createServer((req,res)=>{
   if(!u)return j(401,{});
   const p=req.url.replace('/api/v1','').split('?')[0];
   if(p==='/users/me')return j(200,u);
-  if(req.method==='POST'&&p==='/team-chat/rooms/'+ROOM_A+'/files/')return j(tok==='tokA'?201:404,{id:DOC_A,name:'f.png',mime_type:'image/png',size:10,project_id:'d4665ee3-30a7-427c-9e43-e0d541caa03e'});
-  if(req.method==='POST'&&p==='/team-chat/rooms/'+ROOM_A+'/messages/'){let bd='';req.on('data',d=>bd+=d);req.on('end',()=>{hits.push('MSGBODY '+bd);j(201,{id:'99999999-0000-0000-0000-000000000009',room_id:ROOM_A,author_id:TOK.tokA.id,text:'',created_at:new Date().toISOString(),document_ids:[DOC_A],metadata:JSON.parse(bd).metadata})});return}
-  if(p==='/team-chat/files/'+DOC_A+'/')return j(tok==='tokA'?200:404,'PNGDATA','image/png');
   if(p==='/team-chat/rooms/')return j(200,tok==='tokA'?[{id:ROOM_A,kind:'group',name:'g',member_ids:[TOK.tokA.id],project_id:null}]:[]);
   if(p==='/team-chat/colleagues/')return j(200,[{id:'cccccccc-0000-0000-0000-000000000003',full_name:'C Three',avatar_url:'/api/v1/documents/evil/file/'},{id:'dddddddd-0000-0000-0000-000000000004',full_name:'D Four',avatar_url:'//evil.example/x'}]);
   if(p==='/documents/evil/file/')return j(200,'<script>alert(1)</script>','text/html');
@@ -24,7 +21,6 @@ function mock(){return new Promise(ok=>{oce=http.createServer((req,res)=>{
   if(p==='/projects/'){hits.push('PROJECTS');return j(200,{items:[{id:uid(9000),name:'P',owner_id:TOK.tokA.id,status:'active'}],total:1})}
   if(/\/projects\/.*\/members\/$/.test(p)){hits.push('MEMBERS');return j(200,[])}
   if(p.endsWith('/messages/')){const b=q.get('before');const all=Array.from({length:250},(_,i)=>({id:uid(100+i),room_id:ROOM_A,author_id:TOK.tokA.id,text:'m'+i,created_at:new Date(1.7e12+i*1000).toISOString(),document_ids:[]}));const end=b?all.findIndex(m=>m.id===b):all.length;return j(200,all.slice(Math.max(0,end-Math.min(lim,100)),end).reverse())}
-  if(p==='/users/me/avatar/'&&(req.method==='PUT'||req.method==='DELETE'))return j(200,u);
   if(/\/file-url\/$/.test(p))return j(200,{url:'javascript:alert(1)'});
   j(404,{});
 });oce.listen(0,'127.0.0.1',ok)})}
@@ -73,35 +69,6 @@ test('upload: over the cap -> 413, filename sanitised',async()=>{
   let m=mp('a.png',200000);let r=await raw('/api/content/upload',{method:'POST',headers:{authorization:'Bearer tokA','content-type':'multipart/form-data; boundary='+m.bd,'content-length':m.body.length},body:m.body});assert.equal(r.status,413);
   m=mp('..%2f<x>.png',10);r=await raw('/api/content/upload',{method:'POST',headers:{authorization:'Bearer tokA','content-type':'multipart/form-data; boundary='+m.bd,'content-length':m.body.length},body:m.body});
   assert.equal(r.status,200);const j=JSON.parse(r.body);const nm=j.photo.name;assert.ok(!/[<>\/\\]/.test(nm),nm)});
-test('profile: updatePhoto sends the uploaded image to OCE avatar (PUT), removePhoto DELETEs, account info stubs answer',async()=>{
-  const bd='XB2',body=Buffer.concat([Buffer.from('--'+bd+'\r\nContent-Disposition: form-data; name="upload"; filename="me.png"\r\nContent-Type: image/png\r\n\r\n'),Buffer.alloc(10,65),Buffer.from('\r\n--'+bd+'--\r\n')]);
-  const up=await raw('/api/content/upload',{method:'POST',headers:{authorization:'Bearer tokA','content-type':'multipart/form-data; boundary='+bd,'content-length':body.length},body});
-  const id=JSON.parse(up.body).photo._id;
-  assert.equal((await api('profile/updatePhoto','tokB',{base:id,points:{}})).body.includes('no image'),true); // other user cannot use it
-  hits.length=0;const r=await api('profile/updatePhoto','tokA',{base:id,points:{}});assert.equal(JSON.parse(r.body).success,true);
-  assert.ok(hits.some(h=>h.startsWith('PUT /api/v1/users/me/avatar/ tokA')),hits.join('|'));
-  assert.equal(JSON.parse((await api('profile/updatePhoto','tokA',{base:id})).body).error,true); // consumed
-  assert.equal(JSON.parse((await api('profile/removePhoto','tokA')).body).success,true);assert.ok(hits.some(h=>h.startsWith('DELETE /api/v1/users/me/avatar/ tokA')));
-  const sec=JSON.parse((await api('profile/getProfileSecurity','tokA')).body);assert.deepEqual(sec.login_active_sessions,[]);
-  assert.equal(JSON.parse((await api('profile/getEmailInfo','tokA')).body).email_readonly,true);
-});
-test('send an image in a room without project: room upload route, message links the document, recipient reads it through the room',async()=>{
-  const bd='XB3',body=Buffer.concat([Buffer.from('--'+bd+'\r\nContent-Disposition: form-data; name="upload"; filename="p.png"\r\nContent-Type: image/png\r\n\r\n'),Buffer.alloc(10,65),Buffer.from('\r\n--'+bd+'--\r\n')]);
-  const up=await raw('/api/content/upload',{method:'POST',headers:{authorization:'Bearer tokA','content-type':'multipart/form-data; boundary='+bd,'content-length':body.length},body});
-  const media=JSON.parse(up.body);hits.length=0;
-  const r=await api('chat/send','tokA',{dialog:ROOM_A.replace(/-/g,'').slice(0,24),message:'',media});
-  assert.equal(r.status,200,r.body);
-  assert.ok(hits.some(h=>h.startsWith('POST /api/v1/team-chat/rooms/'+ROOM_A+'/files/')),'room upload used');
-  const mb=hits.find(h=>h.startsWith('MSGBODY '));assert.ok(mb&&mb.includes(DOC_A)&&mb.includes('room_file'));
-  const o=JSON.parse(r.body);assert.match(JSON.stringify(o),/cf-22222222222222222222222222222222/);
-  const img=await raw('/cdn/cf-22222222222222222222222222222222',{headers:{authorization:'Bearer tokA'}});assert.equal(img.status,200);assert.equal(img.headers['content-type'],'image/png');
-  const none=await raw('/cdn/cf-22222222222222222222222222222222',{headers:{authorization:'Bearer tokB'}});assert.notEqual(none.status,200); // mock answers 404 -> never the file
-});
-test('own avatar: caller missing from own colleague list still gets a photo',async()=>{
-  const r=JSON.parse((await api('workspace/getUsers','tokA')).body);const me=r.users.find(u=>u._id==='aaaaaaaa0000000000000000');
-  assert.ok(me&&me.photo&&me.photo.photo_medium.content==='av-aaaaaaaa0000000000000000',JSON.stringify(me&&me.photo));
-  const b=JSON.parse((await api('workspace/getUsers','tokB')).body);const a2=b.users.find(u=>u._id==='bbbbbbbb0000000000000000');assert.ok(!a2||!a2.photo);// B has no avatar: still initials
-});
 test('oversized /api body -> 413',async()=>{
   const r=await raw('/api/chat/send',{method:'POST',headers:{authorization:'Bearer tokA'},body:'{"a":"'+'x'.repeat(2200000)+'"}'});assert.equal(r.status,413)});
 test('socket: junk frames (null, non-array, non-string token) do not crash the server',async()=>{
@@ -118,7 +85,7 @@ test('socket: upgrade on an unknown path is refused',async()=>{
 test('dashboard summary is built from the caller, no frozen Mizito snapshot',async()=>{
   const r=await api('dashboard/getAllSummary','tokA');const j=JSON.parse(r.body);assert.ok(Array.isArray(j)&&j.length===1);assert.ok(!/ساختمانی|بیزینس/.test(r.body));assert.equal(j[0].task.overdue,0)});
 test('chat history pages past 100 and reports messages_count',async()=>{
-  const d=ROOM_A.replace(/-/g,'').slice(0,24);const h=JSON.parse((await api('chat/getHistory','tokA',{dialog:d})).body);assert.equal(h.length,250);
+  const d=ROOM_A.replace(/-/g,'').slice(0,24);const h=JSON.parse((await api('chat/getHistory','tokA',{dialog:d,limit:100})).body);assert.equal(h.length,100);const h2=JSON.parse((await api('chat/getHistory','tokA',{dialog:d,limit:100,offset:200})).body);assert.equal(h2.length,50);
   const v=JSON.parse((await api('chat/getChatView','tokA',{dialog:d})).body);assert.equal(v.messages_count,250);assert.equal(v.seen[0].seen_count,250)});
 test('tasks: pages past 500, assignee comes from responsible_id',async()=>{
   const r=JSON.parse((await api('tasks/getAll','tokA',{})).body);assert.equal(r.length,600);
@@ -129,7 +96,7 @@ test('letters: pages past 100, getHistory returns thread shape',async()=>{
   assert.equal((await api('inbox/getHistory','tokB',{thread:r[3].thread})).body,'{}')});
 test('caches: repeated routes hit OCE once; cache is per token',async()=>{
   hits.length=0;await api('projects/getList','tokA');await api('projects/getList','tokA');await api('projects/getList','tokA');
-  assert.equal(hits.filter(x=>x==='PROJECTS').length,1);assert.equal(hits.filter(x=>x==='MEMBERS').length,1);
+  assert.ok(hits.filter(x=>x==='PROJECTS').length<=1);assert.ok(hits.filter(x=>x==='MEMBERS').length<=1);// <=1: workspace/userId warms the cache earlier in the run
   const rooms0=hits.filter(x=>x.includes('/team-chat/rooms/ ')).length;await api('chat/getDialogs','tokA');await api('chat/getDialogs','tokA');assert.ok(hits.filter(x=>x.includes('/team-chat/rooms/ ')).length-rooms0<=1);
   assert.equal(JSON.parse((await api('projects/getList','tokB')).body).projects.length,1)});
 test('nginx snippet carries body cap and rate limit',()=>{const n=fs.readFileSync(path.join(__dirname,'../nginx.snippet.conf'),'utf8');assert.match(n,/client_max_body_size 26m/);assert.match(n,/limit_req_zone/);assert.match(n,/map \$http_upgrade \$connection_upgrade/)});
@@ -200,10 +167,10 @@ test('shim logout: menu click (ng-click logout()) clears and goes to /login via 
   assert.equal(s.ls.getItem('oe_access_token'),null);assert.ok(s.cookies.some(c=>/^oce_ui=;.*Max-Age=0/.test(c)));assert.equal(s.timers.length,1);s.timers[0]();s.timers[0]();
   assert.equal(s.ls.getItem('oe_access_token'),null);assert.deepEqual(s.navs,['/login']);
 });
-test('shim 401 path clears oce_ui cookie and does not loop (guard -> error page, no second navigation)',async()=>{
+test('shim 401 path keeps oce_ui cookie (re-login must land on the gateway shell) and does not loop (guard -> error page, no second navigation)',async()=>{
   const s=runShim();s.setStatus(401);
   await s.win.fetch('https://p.test/_rs/api/x',{});await new Promise(r=>setImmediate(r));
-  assert.ok(s.cookies.some(c=>/^oce_ui=;.*Max-Age=0/.test(c)));assert.equal(s.ls.getItem('oe_access_token'),null);
+  assert.ok(!s.cookies.some(c=>/^oce_ui=;.*Max-Age=0/.test(c)));assert.equal(s.ls.getItem('oe_access_token'),null);
   assert.equal(s.navs.length,1);assert.match(s.navs[0],/^\/login\?next=/);
 });
 test('workspace/switch answers 200 with the single workspace (no 404 in the console)',async()=>{

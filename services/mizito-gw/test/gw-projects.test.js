@@ -18,7 +18,7 @@ function ctx(projects,stats,b={}){
       if(p.startsWith('/tasks/my-tasks/'))throw new Error('must not call caller-only my-tasks');
       throw new Error('unexpected '+p)},
     pages:async p=>{if(p.startsWith('/tasks/?project_id=')){const id=new URL('http://x'+p).searchParams.get('project_id');if(!(id in stats))throw new Error('oce 403');return stats[id].tasks}return projects}};
-  return {oce,b,J,T,me:{hexId:'0'.repeat(23)+'9',role:'member'},calls};
+  return {oce,b,J,T,me:{id:'99999999-0000-4000-8000-000000000009',hexId:'0'.repeat(23)+'9',role:'member'},calls};
 }
 // project-wide task list fixture for stats (OCE GET /tasks/?project_id=, paged): n tasks, c completed
 const tk=(n,c)=>Array.from({length:n},(_,i)=>({status:i<c?'completed':'open',metadata:{},title:'t'+i}));

@@ -1,6 +1,6 @@
 // mizito-gw 1.4: real Mizito frontend on the OCE backend. Per-user, live, same origin under BASE (default /_rs).
 // No snapshot, no fixed credential, no service account, no request to any *.mizito.ir host.
-const http=require('http'),fs=require('fs'),path=require('path');
+const http=require('http'),fs=require('fs'),path=require('path'),zlib=require('zlib'),crypto=require('crypto');
 const BASE=process.env.MIZITO_BASE_PATH||'/_rs';
 const GW_VER=require('./package.json').version||'1.4.0';
 const GW_DISP='RSD-'+GW_VER.split('.').slice(0,2).join('.');
@@ -20,8 +20,19 @@ const HOSTS=/https?:\/\/(?:[a-z0-9-]+\.)*mizito\.ir/gi;
 const MAXBODY=+process.env.MAX_API_BODY||2097152;
 const SEC={'x-content-type-options':'nosniff','x-frame-options':'SAMEORIGIN','referrer-policy':'same-origin'};
 const text=t=>/javascript|html|json|manifest|css/.test(t);
-function send(res,code,body,type,extra){if(code===200&&text(type||'')){body=Buffer.isBuffer(body)?body.toString():body;if(typeof body==='string'){if(/manifest/.test(type))body=brand.manifest(body,BASE);else if(/json/.test(type))body=brand.brand(body);else{body=brand.brandStatic(body);if(/javascript|html|css/.test(type))body=brand.neutralLinks(body).replace(ABS,'$1'+BASE+'/$2')}}}
+function proc(body,type){if(!text(type||''))return body;body=Buffer.isBuffer(body)?body.toString():body;if(typeof body==='string'){if(/manifest/.test(type))body=brand.manifest(body,BASE);else if(/json/.test(type))body=brand.brand(body);else{body=brand.brandStatic(body);if(/javascript|html|css/.test(type))body=brand.neutralLinks(body).replace(ABS,'$1'+BASE+'/$2');if(/javascript/.test(type))body=require('./lib/emoji').patch(body,BASE)}}return body}
+function send(res,code,body,type,extra){if(code===200)body=proc(body,type);
   res.writeHead(code,Object.assign({'content-type':type||'text/plain','cache-control':'no-store'},SEC,extra||{}));res.end(body)}
+// Static files (never API, never index.html): processed once per file+mtime, ETag/304, gzip, browser cache. URL with gw=<version> is immutable (version bumps each deploy); the rest revalidates after 1 h.
+const SC=new Map();let SCB=0;
+function sendStatic(req,res,f,type,raw){let st;try{st=fs.statSync(f)}catch(e){return send(res,404,'')}
+  const k=f+'|'+st.mtimeMs+'|'+st.size;let e=SC.get(k);
+  if(!e){const b=Buffer.from(proc(raw(),type));e={b,etag:'"'+crypto.createHash('sha1').update(b).digest('hex').slice(0,24)+'"',gz:/^(image|font)\//.test(type)||/woff/.test(type)?null:zlib.gzipSync(b,{level:6}),br:null};
+    if(e.gz&&b.length>2048)zlib.brotliCompress(b,{params:{[zlib.constants.BROTLI_PARAM_QUALITY]:b.length>1e6?11:9,[zlib.constants.BROTLI_PARAM_SIZE_HINT]:b.length}},(er,r)=>{if(!er)e.br=r}); // br ready after a few s (10 MB bundle: ~35 s at q11, off the event loop); gzip meanwhile
+    if(SCB+b.length>150e6){SC.clear();SCB=0}SC.set(k,e);SCB+=b.length}
+  const cc=/[?&]gw=/.test(req.url)?'public, max-age=31536000, immutable':'public, max-age=3600',h=Object.assign({'content-type':type,'cache-control':cc,etag:e.etag,vary:'Accept-Encoding'},SEC);
+  if(req.headers['if-none-match']===e.etag){res.writeHead(304,h);return res.end()}
+  const ae=req.headers['accept-encoding']||'',br=e.br&&/\bbr\b/.test(ae),gz=!br&&e.gz&&/\bgzip\b/.test(ae);if(br||gz)h['content-encoding']=br?'br':'gzip';const out=br?e.br:gz?e.gz:e.b;h['content-length']=out.length;res.writeHead(200,h);res.end(req.method==='HEAD'?undefined:out)}
 const json=(res,code,o)=>send(res,code,JSON.stringify(o),'application/json; charset=utf-8');
 // neutral person logo for any /cdn/av-* miss: always 200 image/png, never 404 or the upstream body
 function avPlaceholder(res){let b;try{b=fs.readFileSync(path.join(ROOT,'assets/img/person-logo.png'))}catch(e){b=ART_PH['.png']}
@@ -40,7 +51,7 @@ const srv=http.createServer((req,res)=>{
       if(big)return json(res,413,{error:'too large'});
       if(req.method==='OPTIONS')return send(res,204,'');
       const h=routes[p];if(!h)return json(res,404,{error:'not implemented in gateway',path:p});
-      try{const c=await ctxlib.make(req,Buffer.concat(chunks).toString());if(require('./lib/private-rooms').hiddenId(c,c.b.dialog))return json(res,404,{error:'not found'});return json(res,200,await h(c))}
+      try{const c=await ctxlib.make(req,Buffer.concat(chunks).toString());if(!require('./lib/access').allowed(c,p))return json(res,403,{error:'forbidden'});if(require('./lib/private-rooms').hiddenId(c,c.b.dialog))return json(res,404,{error:'not found'});return json(res,200,await h(c))}
       catch(e){if(e instanceof Unauthorized)return json(res,401,{error:'unauthorized'});console.log('ERR',p,e.message);return json(res,500,{error:'upstream'})}
     });return;
   }
@@ -62,14 +73,16 @@ const srv=http.createServer((req,res)=>{
     if(/^\/cdn\/(dl\/)?av-/.test(p))return avPlaceholder(res);
     if(e&&(e.name==='AbortError'||e.name==='TimeoutError'||/aborted|timeout/i.test(e.message))){res.writeHead(503,Object.assign({'retry-after':'2','cache-control':'no-store'},SEC));return res.end()}
     return send(res,404,'')}})()}
+  if(p==='/emoji-data.json'){const ef=path.join(OVERRIDES,'emoji','data.json');return sendStatic(req,res,ef,'application/octet-stream',()=>fs.readFileSync(ef))}
+  {const g=require('./lib/emoji').glyphSvg(p);if(g&&!fs.existsSync(path.join(ROOT,p))){res.writeHead(200,Object.assign({'content-type':'image/svg+xml','cache-control':'public, max-age=86400'},SEC));return res.end(g)}}
   if(p==='/')p='/index.html';
   // Royal Star replacements (committed) win over mirror assets with Mizito branding
-  if(p.startsWith('/assets/img/')){const of=path.normalize(path.join(OVERRIDES,p.slice('/assets/img/'.length)));if(of.startsWith(OVERRIDES+path.sep)&&fs.existsSync(of))return send(res,200,fs.readFileSync(of),MIME[path.extname(of)]||'application/octet-stream')}
+  if(p.startsWith('/assets/img/')){const of=path.normalize(path.join(OVERRIDES,p.slice('/assets/img/'.length)));if(of.startsWith(OVERRIDES+path.sep)&&fs.existsSync(of))return sendStatic(req,res,of,MIME[path.extname(of)]||'application/octet-stream',()=>fs.readFileSync(of))}
   const f=path.normalize(path.join(ROOT,p));if(f!==ROOT&&!f.startsWith(path.resolve(ROOT)+path.sep))return send(res,403,'');
   fs.readFile(f,(e,d)=>{if(e){const ph=artPlaceholder(p,f);if(ph)return send(res,200,ART_PH[ph],MIME[ph],{'cache-control':'public, max-age=300'});return send(res,404,'')}const ext=path.extname(f);
     if(p==='/index.html')return send(res,200,brand.indexHtml(d.toString()).replace(/<head>/,'<head><base href="'+BASE+'/">'),MIME['.html']);
-    if(p==='/c_.js'){let s=d.toString().replace(HOSTS,'');s=brand.c_js(s,BASE);return send(res,200,s,MIME['.js'])}
-    send(res,200,d,MIME[ext]||'application/octet-stream')});
+    if(p==='/c_.js')return sendStatic(req,res,f,MIME['.js'],()=>brand.c_js(d.toString().replace(HOSTS,''),BASE));
+    sendStatic(req,res,f,MIME[ext]||'application/octet-stream',()=>d)});
 });
 srv.on('clientError',(e,s)=>{try{s.destroy()}catch(x){}});
 require('./modules/realtime').attach(srv);

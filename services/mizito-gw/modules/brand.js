@@ -16,7 +16,8 @@ const SECTION=process.env.MIZITO_BASE_PATH||'/_rs';
 const OCE_LOGIN=process.env.OCE_LOGIN_PATH||'/login';
 const HIDE_SEL=['.license','.menu-workspace-selector','.mobile-workspace-selector','.other-workspaces','.new-workspace','.show_more_other_workspaces','.workspace_count_badge','.dashboard-workspaces-title','.header_support_btn','.support-btn','.help-btn','.help-button','.help-buttons-container','.dashboard-help-container','.dashboard_online_support','.tw-help-center','.tab-help','[ng-click*="switchWorkspace"]','[ng-click*="newWorkspace"]','[ng-click*="createNewWorkspace"]','[ng-click*="showHelp"]','[ng-click*="showHelpCenterMenu"]','[ng-click*="showHelpVideos"]','[ng-click*="showNewFeatureHelp"]','[ng-click*="showRobotHelp"]','.header_workspace_name','.menu-profile-container .workspace-name'];
 // MIZITO_OLD_UI=1 (owner ruling 2026-11-25): show old Mizito header/brand/workspaces/help; only the license box stays hidden
-if(OLD)HIDE_SEL.splice(0,HIDE_SEL.length,'.license');
+HIDE_SEL.push('.support-chat-panel','.dashboard_online_support','.welcome-message'); // .welcome-message: greeting text carries the Mizito brand word (owner 2026-11-27)
+if(OLD)HIDE_SEL.splice(0,HIDE_SEL.length,'.license','.buy_workspace_alert','.buy-plan-btn','.support-btn','.header_support_btn','.support-chat-panel','.dashboard_online_support','.welcome-message'); // owner 2026-11-26: plan-renewal banner/button and support buttons stay hidden even in old-UI mode
 const HIDE_CSS=HIDE_SEL.join(',')+'{display:none!important}';
 // splash: loader keeps app background, no logo, no text, no dots (ng-hide still hides the box after boot)
 const LOADER_CSS='.loader{padding:0!important;background:#fff!important}.loader *{display:none!important}';
@@ -28,7 +29,7 @@ function indexHtml(raw){
   let s=raw.replace(/<head>/,'<head><style>'+HIDE_CSS+LOADER_CSS+'</style><script>'+SHIM+'</script>');
   s=s.replace(/<script async src="https:\/\/www\.googletagmanager[\s\S]*?<\/script>\s*<script>[\s\S]*?<\/script>/,'');
   s=s.replace(/<script>[^<]*navigator\.serviceWorker\.register\([^)]*\/sw\.js[^)]*\)[^<]*<\/script>/gi,'');
-  s=s.replace(/(src=["'](?:c_\.js|a_\.js)\?v=[^"'&]+)(["'])/g,'$1&gw='+GW_VER+'$2');
+  s=s.replace(/((?:src|href)=["'](?:c_\.js|a_\.js|app\.css)\?v=[^"'&]+)(["'])/g,'$1&gw='+GW_VER+'$2');
   if(!OLDB)s=s.replace(/assets\/img\/mizito_logo_full\.png(\?v=\d+)?/g,LOGO_SVG+'?v=1');
   if(!OLDB)s=s.replace(/<title>[\s\S]*?<\/title>/,'<title>'+FA+'</title>');
   s=s.replace(/<img class="app_logo" src="assets\/img\/mizito\.svg"\/>/,''); // splash logo node removed: nothing in app JS reads it
@@ -40,6 +41,10 @@ function neutralLinks(s){return s.replace(MIZITO_URL_RE,'#')}
 // Manifest: Royal Star name, icons served from overrides.
 function manifest(raw,base){try{const m=JSON.parse(raw);m.name=FA;m.short_name=FA;m.lang='fa';m.dir='rtl';m.start_url=(base||'')+'/';m.scope=(base||'')+'/';if(Array.isArray(m.icons))m.icons=m.icons.map(i=>Object.assign({},i,{src:typeof i.src==='string'&&i.src.startsWith('/')&&!i.src.startsWith('//')?(base||'')+i.src:i.src}));return JSON.stringify(m)}catch(e){return raw}}
 // cache_id gate: Mizito reloads in a loop unless workspace/userId client_version == Config.App.cache_id.
+// first API call of a page load (workspace/userId): start the heavy OCE lists in the background so dashboard calls hit warm caches
+const WARMED=new Map();
+function warm(c){try{const n=Date.now(),k=c.oce.token;if(WARMED.get(k)>n)return;WARMED.set(k,n+30000);if(WARMED.size>2000)for(const [x,t] of WARMED)if(t<=n)WARMED.delete(x);
+  setImmediate(()=>{const P=require('./projects'),T=require('./tasks');const q=async f=>{try{await f()}catch(e){}};(async()=>{await Promise.all([q(()=>P.routes['/api/projects/getList'](c)),q(()=>T.mine(c)),q(()=>require('./chat').load(c)),q(()=>require('./letters').mzNames(c))]);await Promise.all([q(()=>T.routes['/api/tasks/upcoming'](Object.assign({},c,{b:{from_dashboard:true,inbox:true}}))),q(()=>P.routes['/api/projects/allSummary'](c))])})()})}catch(e){}}
 function cacheId(s){const m=/cache_id\W{1,4}(\d[\d.\-]*\d)/.exec(s)||/c_\.js\?v=(\d[\d.\-]*\d)/.exec(s);return m?m[1]:null}
 function c_js(raw,base){const b=base||'';return raw+`;try{var _o=location.origin;Config.App.api_url=_o+"${b}";Config.App.cdn_url=_o+"${b}";Config.App.io_url=_o;Config.App.domains=[location.hostname];Config.App.client_url=_o+"${b}/#/";}catch(e){}`}
 module.exports={HIDE_SEL,brand,brandStatic,neutralLinks,manifest,indexHtml,c_js,cacheId,FA,routes:{
@@ -57,10 +62,10 @@ module.exports={HIDE_SEL,brand,brandStatic,neutralLinks,manifest,indexHtml,c_js,
   '/api/monitor/chart/getPast30DoneTasksPercents':async c=>[],
   // workspace switch (a_.js r(): setToken(b.token) then go('workspace_switching')). Single workspace: answer the current session token, never undefined (undefined cleared the session and looped Home <-> switch screen).
   '/api/workspace/switch':async c=>({token:c.tok,ok:true,_id:WID,title:c.label,active:true,workspaces:[{_id:WID,title:c.label,active:true}]}),
-  '/api/workspace/userId':async c=>{const w=c.J(c.T.userId);w.uid=c.me.hexId;w.wid=WID;w.phone='';
+  '/api/workspace/userId':async c=>{warm(c);const w=c.J(c.T.userId);w.uid=c.me.hexId;w.wid=WID;w.phone='';
     if(module.exports.CACHE_ID)w.client_version=module.exports.CACHE_ID; // equals c_.js cache_id by construction
     w.workspaces=[{_id:WID,title:c.label,active:true}];
     Object.assign(w,{wallpaper:'back-pattern',plan_upgrade_need:false,plan_is_demo:false,plan_ds_near_ex:false,plan_ds_ex:false,plan_storage_almost_full:false,remain_days:3650});
-    {const OD=require('../lib/owner-dash');if(OD.on(c)){const ws=OD.snap('dash-workspaces',null);if(ws&&ws.length)w.workspaces=ws.map((x,i)=>({_id:i?x._id:WID,title:x.title,active:!i}));w.access_workspace_role_names=true;if(OD.snap('dash-plan',null)){w.plan_upgrade_need=true;w.remain_days=OD.remainDays()}}}
+    {const OD=require('../lib/owner-dash');if(OD.on(c)){const ws=OD.snap('dash-workspaces',null);if(ws&&ws.length)w.workspaces=ws.map((x,i)=>({_id:i?x._id:WID,title:x.title,active:!i}));w.access_workspace_role_names=true;}}
     w.access_admin=w.access_owner=c.isManager;return w},
 }};

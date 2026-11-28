@@ -33,7 +33,7 @@ const GENERAL=process.env.MIZITO_GENERAL_PROJECT_ID||'d4665ee3-30a7-427c-9e43-e0
 const LADM=new Set(String(process.env.MIZITO_LETTERS_ADMIN_ROLES||'admin,manager').split(',').map(x=>x.trim().toLowerCase()).filter(Boolean));
 const LFLAG=String(process.env.MIZITO_LETTERS_ADMIN_ONLY||'1')!=='0';
 const isLetterAdmin=c=>LFLAG&&!!(c&&c.me&&c.me.role)&&LADM.has(String(c.me.role).toLowerCase());
-async function mzRows(c){return memo(c.oce.token,'mz:general',10000,async()=>{try{const a=await c.oce.pages('/correspondence/?project_id='+GENERAL,100,3000);return a.filter(x=>x&&x.metadata&&x.metadata.source==='mizito-export')}catch(e){return []}})}
+async function mzRows(c){return memo(c.oce.token,'mz:general',10000,async()=>{try{const a=await c.oce.pages('/correspondence/?project_id='+GENERAL,100,3000);return a.filter(x=>x&&x.metadata&&x.metadata.source==='mizito-export')}catch(e){return []}},900000)}
 // admin-only sender/recipient names for getUsers; per request, caller-gated, never global state
 async function mzNames(c){if(!isLetterAdmin(c))return [];return [...new Set((await mzRows(c)).flatMap(x=>{const m=x.metadata||{};return [m.from].concat(Array.isArray(m.to)?m.to:[])}).map(n=>String(n||'').trim()).filter(Boolean))]}
 const mzFind=(rows,h)=>rows.find(x=>hex(x.id)===String(h)||hex((x.metadata||{}).thread)===String(h))||null;
@@ -43,6 +43,8 @@ function mzRow(c,x){const m=x.metadata||{};const files=Array.isArray(m.mizito_fi
 function mzHistory(c,x){const m=x.metadata||{};const o=mzRow(c,x);const to=(Array.isArray(m.to)?m.to:[]).map(n=>{const id=LS.idOf(String(n).trim());return {user:id,unread:false,_id:id,seen_date:null}});
   return Object.assign(o,{_id:hex(m.thread||x.id),content:String(x.notes||''),to,receivers:to.map(p=>p.user),is_seen:true,bookmarked:false,count:1,messages:[],
     attachments:(Array.isArray(m.mizito_files)?m.mizito_files:[]).map((f,k)=>({_id:hex(x.id)+k,name:f.name||f.filename||'file',size:f.size||-1}))})}
+// shortcut: register_from/to date range ignored, add when a UI needs it
+const regOk=c=>r=>r.secretariat&&(!c.b.secretariat_sec_num||String(r.secretariat.sec_number)===String(c.b.secretariat_sec_num));
 const routes={
  // golden inbox/getHistory: the thread head plus its messages, scoped by OCE to the caller's own letters
  '/api/inbox/getHistory':async c=>{const mz=isLetterAdmin(c)?mzFind(await mzRows(c),c.b.thread||c.b.msg_id||c.b._id||c.b.id):null;if(mz)return mzHistory(c,mz);
@@ -50,12 +52,12 @@ const routes={
   const t=await c.oce.get('/correspondence/'+l.id+'/thread/');const ms=t.messages||[];const head=ms[0]||{};
   const o=Object.assign(msgRow(c,head,Object.assign({},l,t,{thread_id:l.thread_id}),0),{_id:hex(t.thread_id||l.thread_id),count:ms.length,bookmarked:false,attachments:(ms.flatMap(m=>m.attachments||[])).map((a,k)=>({_id:hex(l.id)+k,name:a.filename||a.name||'file',size:a.size||-1}))});
   o.messages=ms.slice(1).map(m=>msgRow(c,m,Object.assign({},l,t,{thread_id:l.thread_id}),1));return o},
- '/api/inbox/getInbox':async c=>{const box=c.b.mode==='outbox'?'outbox':c.b.mode==='archived'?'archived':'inbox';const rows=(await mailbox(c,box)).map(l=>row(c,l));
-  if(!isLetterAdmin(c))return rows;
+  '/api/inbox/getInbox':async c=>{const reg=!!c.b.only_secretariat||/^secretariat-/.test(c.b.mode||''),t=+c.b.secretariat_letter_type||(c.b.mode==='secretariat-in'?1:c.b.mode==='secretariat-out'?2:2),box=reg?(t===1?'inbox':'outbox'):c.b.mode==='outbox'?'outbox':c.b.mode==='archived'?'archived':'inbox';const rows=(await mailbox(c,box)).map(l=>row(c,l));
+  if(!isLetterAdmin(c))return reg?rows.filter(regOk(c)):rows;
   const OD=require('../lib/owner-dash'),LD=OD.on(c)?OD.snap('dash-letters',null):null,ids=LD&&LD[box],only=ids&&ids.length?new Set(ids):null;
   let mz=(await mzRows(c)).filter(x=>(x.metadata||{}).box===box&&(!only||only.has((x.metadata||{}).mizito_id))).map(x=>mzRow(c,x));
   if(only){const cap=LD[box+'_subjects']||{},have={};rows.forEach(r=>{have[r.subject]=(have[r.subject]||0)+1});mz=mz.filter(m=>{have[m.subject]=(have[m.subject]||0)+1;return have[m.subject]<=(cap[m.subject]||0)})}
-  return rows.concat(mz).sort((a,b)=>String(b.send_date||'').localeCompare(String(a.send_date||'')))},
+  const all=rows.concat(mz);return (reg?all.filter(regOk(c)):all).sort((a,b)=>String(b.send_date||'').localeCompare(String(a.send_date||'')))},
  '/api/inbox/badge':async c=>{if(require('../lib/owner-dash').on(c)&&process.env.MIZITO_OWNER_ZERO_UNREAD==='1')return {inbox_count:0};const r=await c.oce.get('/correspondence/mailbox/unread-count/');return {inbox_count:r.count||0}},
  '/api/inbox/send':async c=>{const b=c.b;if(!b.to||!b.to.length)return fail('گیرنده انتخاب نشده است');
   try{
@@ -75,4 +77,11 @@ async function register(c){const l=await letterUuid(c,(c.b.thread||(c.b.letterOp
     return {success:true,sec_number:p&&p.number,sec_prefix:p&&p.prefix,sec_postfix:p&&p.postfix}}
   catch(e){return fail(deny(e)?'شما اجازهٔ ثبت در دبیرخانه را ندارید':'ثبت در دبیرخانه ناموفق بود')}}
 routes['/api/inbox/registerOutLetter']=register;routes['/api/inbox/registerInLetter']=register;
+// top search, letters part: mode 'search' + search_str looks in subject and text of inbox, outbox and archive; 10 per page by offset; one row per thread.
+// Without search_str (or with a dialog filter, the project chat panel) the plain box listing answers as before.
+const inboxList=routes['/api/inbox/getInbox'];
+routes['/api/inbox/getInbox']=async c=>{const q=String(c.b.search_str||'').trim();if(c.b.mode!=='search'||!q||c.b.dialog)return inboxList(c);
+  const n=s=>String(s||'').replace(/[يى]/g,'ی').replace(/ك/g,'ک').replace(/[۰-۹]/g,d=>d.charCodeAt(0)-0x6f0).toLowerCase(),k=n(q),seen=new Set(),all=[];
+  for(const box of ['inbox','outbox','archived'])for(const r of await inboxList(Object.assign({},c,{b:Object.assign({},c.b,{mode:box,search_str:undefined})})))if(!seen.has(r.thread||r._id)&&(n(r.subject).includes(k)||n(r.raw_content||r.short_content).includes(k))){seen.add(r.thread||r._id);all.push(r)}
+  all.sort((a,b)=>String(b.send_date||'').localeCompare(String(a.send_date||'')));const off=Math.max(0,Number(c.b.offset)||0);return all.slice(off,off+10)};
 module.exports={routes,parseNumber,secOf,mzNames};

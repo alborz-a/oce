@@ -1,10 +1,17 @@
 // Neutral answers for Mizito housekeeping endpoints (billing, support, whats-new). No OCE data involved.
 const k=v=>async()=>v;
+
 const R=require('../lib/round2');
 const routes={
  '/api/support/getClientUnreadCount':k({count:0}),'/api/chat/loadSettings':k([]),'/api/notes/getAll':async c=>R.isOwner(c)?R.get('notes',[]):[],
  // client reads d.settings.support_workspace_roles (Mizito perms modal); no OCE permission model yet, so roles off
- '/api/workspace/getPermissions':k({settings:{support_workspace_roles:false}}),
+ // org mode (سمت سازمانی): on by default (MIZITO_ORG_MODE=0 turns off); admin toggle kept in process memory only (shortcut: resets on restart, upgrade when OCE has a company-settings store)
+ // shim reads this to show or hide the customer-file and monitoring menu items
+ '/api/workspace/getAccess':async c=>{const A=require('../lib/access');return {crm:A.can(c,'crm_access'),monitoring:A.can(c,'monitoring_access')}},
+  '/api/workspace/getPermissions':async()=>require('../lib/perms').payload(),
+ // Settings > مجوزها + سمت سازمانی toggles; editors = OCE roles admin/manager/owner
+ '/api/workspace/setWorkspaceSettings':async c=>{const P=require('../lib/perms');if(!P.canEdit(c))throw new Error('forbidden');P.setSetting(c.b&&c.b.title,c.b&&c.b.value);return {}},
+ '/api/workspace/updateUserPermission':async c=>{const P=require('../lib/perms');if(!P.canEdit(c))throw new Error('forbidden');P.setAccess(c.b.user,c.b.permission,!!c.b.access);return {}},
  // client: plans list (empty = no plan rows; highest-plan loop skipped)
  '/api/workspace/getPlans':k([]),
  // client: monitor customers list is an array (angular.forEach then a.customers = d)
@@ -12,10 +19,10 @@ const routes={
  '/api/dashboard/getAllWorkspacesUsers':async c=>{const OD=require('../lib/owner-dash');if(!OD.on(c))return [];const r=await require('./chat').routes['/api/workspace/getUsers'](c);const us=r.users.filter(u=>!u.deleted);const ws=OD.snap('dash-wsusers',null);
   if(!ws)return [{workspace_id:c.WID,users:us.map(u=>Object.assign({},u,{workspace_id:c.WID}))}];
   const nm=u=>((u.first_name||'')+' '+(u.last_name||'')).trim();
-  return ws.map((w,i)=>{const last=i===ws.length-1,id=last?c.WID:w.workspace_id;const list=last?us:w.names.map(n=>r.users.find(u=>nm(u)===n||(n==='آرش پیرنیا'&&u._id===c.me.hexId))).filter(Boolean);return {workspace_id:id,users:list.map(u=>Object.assign({},u,{workspace_id:id}))}})},
+  return ws.map((w,i)=>{const last=i===ws.length-1,id=last?c.WID:w.workspace_id;const list=last?us:w.names.map(n=>r.users.find(u=>nm(u)===n||(n==='آرش پیرنیا'&&u._id===c.me.hexId))).filter(Boolean);return {workspace_id:id,users:list.map(u=>Object.assign({},u,{workspace_id:id},last?{}:{deleted:false,_id:u.deleted?u._id.slice(0,-1)+((parseInt(u._id.slice(-1),16)+1)%16).toString(16):u._id}))}})},
  '/api/dashboard/notifySeen':k(true),'/api/dashboard/getPending':k([]),
  // client getPlanInfo(true) (settings pages): loader clears loadingPlanInfo only when max_members_count is truthy, so the details branch must return non-null plan fields. owner_id = caller id (client compares it with getUserId()). No users field: client passes it to saveApiUsers as an array.
- '/api/workspace/planInfo':async c=>{const OD=require('../lib/owner-dash');const base=OD.on(c)&&OD.snap('dash-plan',null)?{used:OD.snap('dash-plan').used,volume:OD.snap('dash-plan').volume,remain_days:require('../lib/owner-dash').remainDays()}:{used:0,volume:1099511627776,remain_days:3650};
+ '/api/workspace/planInfo':async c=>{const base={used:0,volume:1099511627776,remain_days:3650}; // Royal Stars has no plan: never expose the old Mizito plan (modal 'اتمام طرح')
    if(!(c.b&&c.b.details))return base;
    return Object.assign(base,{max_members_count:1000,max_members:1000,gift_members:0,max_file_size_mb:1024,max_inbox_size:1024,max_delay:0,max_nonzero_coeff:0,remain_in_board:0,plan_type:'enterprise',plan_code:'enterprise',plan_expired_at:'2099-12-31T23:59:59.000Z',is_enterprise_plan:true,business_type:'',owner_id:c.me&&c.me.hexId});
  },
@@ -27,7 +34,7 @@ const routes={
  '/api/monitor/user':k({}),'/api/monitor/workspace':R.guard('workspace',{}),'/api/monitor/projectsSummary':R.guard('projects_summary',{summaries:[]}),'/api/monitor/minutes':k([]),
  '/api/monitor/chart/tasksAssigned':k({labels:[],values:[],all_count:0,user:{labels:[],values:[],all_count:0},total:{labels:[],values:[],all_count:0}}),
  '/api/payment/getReportDetails':k([]),
- '/api/chat/setTyping':k(true),'/api/chat/search':k([]),'/api/feedback/checkRequireParticipant':k({require:false}),'/api/dashboard/checkWhatsNew':k({count:0,message:null}),
+ '/api/chat/setTyping':k(true),'/api/feedback/checkRequireParticipant':k({require:false}),'/api/dashboard/checkWhatsNew':k({count:0,message:null}),
  '/api/dashboard/getAllBadges':async c=>[{workspace_id:c.WID,chat:0,inbox:0,task:0}],
  '/api/support/clientOnlineHistory':k([]),
 };
