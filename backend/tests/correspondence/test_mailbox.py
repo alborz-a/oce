@@ -109,18 +109,36 @@ async def test_compose_sets_inbox_outbox_and_unread(session):
     assert await mb.unread_count(session, ALICE) == 0
 
 
-async def test_compose_rejects_outside_scope_self_and_unknown_label(session):
+async def test_compose_rejects_outside_scope_and_unknown_label(session):
     with pytest.raises(HTTPException) as denied:
         await _compose(session, ALICE, [DAVE])
     assert denied.value.status_code == 403
 
-    with pytest.raises(HTTPException) as self_send:
-        await _compose(session, ALICE, [ALICE])
-    assert self_send.value.status_code == 422
-
     with pytest.raises(HTTPException) as bad_label:
         await _compose(session, ALICE, [BOB], labels=[uuid.uuid4()])
     assert bad_label.value.status_code == 422
+
+
+async def test_compose_to_self_appears_in_inbox_and_outbox(session):
+    letter = await _compose(session, ALICE, [ALICE])
+    await session.commit()
+
+    items, total = await _box(session, ALICE, "inbox")
+    assert total == 1 and items[0].id == letter.id
+    assert items[0].unread is True
+
+    out_items, out_total = await _box(session, ALICE, "outbox")
+    assert out_total == 1 and out_items[0].id == letter.id
+
+    _, other_total = await _box(session, BOB, "inbox")
+    assert other_total == 0
+
+    to_bob = await _compose(session, ALICE, [BOB])
+    await session.commit()
+    bob_inbox, bob_total = await _box(session, BOB, "inbox")
+    assert bob_total == 1 and bob_inbox[0].id == to_bob.id
+    alice_inbox, _ = await _box(session, ALICE, "inbox")
+    assert to_bob.id not in [i.id for i in alice_inbox]
 
 
 async def test_admin_can_address_anyone(session):

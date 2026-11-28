@@ -250,10 +250,9 @@ async def shareable_user_ids(session, viewer: uuid.UUID, is_admin: bool) -> set[
 
 async def validate_recipients(session, viewer: uuid.UUID, is_admin: bool, targets: list[uuid.UUID]) -> list[uuid.UUID]:
     targets = list(dict.fromkeys(targets))
-    if viewer in targets:
-        raise HTTPException(status_code=422, detail="Cannot address a letter to yourself")
+    others = [t for t in targets if t != viewer]
     allowed = await shareable_user_ids(session, viewer, is_admin)
-    if allowed is not None and any(t not in allowed for t in targets):
+    if allowed is not None and any(t not in allowed for t in others):
         raise HTTPException(status_code=403, detail="Recipient is outside your projects")
     found = await _users(session, set(targets), active_only=True)
     if len(found) != len(targets):
