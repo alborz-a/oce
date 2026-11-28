@@ -433,3 +433,21 @@ async def test_room_files_only_uploader_can_attach_general_doc_and_project_room_
     room = await s.project_room(P1, ALICE)
     assert await s.upload_project_id(room) == P1
     assert await s.can_read_document(doc.id, ALICE) is False  # unlinked
+
+
+async def test_search_only_in_readable_rooms_with_yeh_kaf_variants(session):
+    s = TeamChatService(session)
+    company = await s.company_room()
+    dm = await s.create_room("dm", "", [ALICE, BOB], ALICE)
+    await s.post_message(company.id, ALICE, "بتن ریخته شد", None, [], [])
+    await s.post_message(dm.id, ALICE, "کیفیت بتن خوب بود", None, [], [])
+    await s.post_message(company.id, ALICE, "100% done", None, [], [])
+    rooms = await s.visible_rooms(BOB)
+    hits = await s.search_messages(list(rooms), "بتن", 0, 10)
+    assert {m["text"] for m in hits} == {"بتن ریخته شد", "کیفیت بتن خوب بود"}
+    assert [m["text"] for m in await s.search_messages(list(rooms), "بتن", 1, 10)] == [hits[1]["text"]]
+    assert {m["text"] for m in await s.search_messages(list(rooms), "كيفيت", 0, 10)} == {"کیفیت بتن خوب بود"}
+    assert len(await s.search_messages(list(rooms), "100%", 0, 10)) == 1  # % is literal
+    carol = await s.visible_rooms(CAROL)
+    assert dm.id not in carol  # a DM stays invisible to a third party
+    assert [m["text"] for m in await s.search_messages(list(carol), "کیفیت", 0, 10)] == []

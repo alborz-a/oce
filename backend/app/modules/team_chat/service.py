@@ -325,6 +325,37 @@ class TeamChatService:
             })
         return out
 
+    async def visible_rooms(self, user_id: uuid.UUID) -> dict[uuid.UUID, uuid.UUID | None]:
+        """room id -> project id for every room the caller can read (same set as list_rooms)."""
+        company = await self.company_room()
+        proj_ids = await accessible_project_ids(self.session, str(user_id))
+        pq = select(ChatRoom).where(ChatRoom.kind == "project")
+        if proj_ids is not None:
+            pq = pq.where(ChatRoom.project_id.in_(proj_ids or {uuid.UUID(int=0)}))
+        mq = (
+            select(ChatRoom)
+            .join(ChatMember, ChatMember.room_id == ChatRoom.id)
+            .where(ChatMember.user_id == user_id, ChatRoom.kind.in_(("group", "dm", "channel")))
+        )
+        rooms = [company, *(await self.session.execute(pq)).scalars(), *(await self.session.execute(mq)).scalars()]
+        return {r.id: r.project_id for r in rooms}
+
+    async def search_messages(self, room_ids: list[uuid.UUID], q: str, offset: int, limit: int) -> list[dict]:
+        """Newest-first text search over the given rooms. Persian and Arabic yeh/kaf spellings both match."""
+        if not room_ids:
+            return []
+        esc = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        variants = {esc, esc.replace("\u06cc", "\u064a").replace("\u06a9", "\u0643"), esc.replace("\u064a", "\u06cc").replace("\u0643", "\u06a9")}
+        cond = or_(*[ChatMessage.text.ilike(f"%{v}%", escape="\\") for v in variants])
+        stmt = (
+            select(ChatMessage)
+            .where(ChatMessage.room_id.in_(room_ids), cond)
+            .order_by(ChatMessage.created_at.desc(), ChatMessage.id.desc())
+            .offset(offset)
+            .limit(max(1, min(limit, MAX_PAGE)))
+        )
+        return await self._serialize(list((await self.session.execute(stmt)).scalars()))
+
     async def list_messages(self, room_id: uuid.UUID, user_id: uuid.UUID, before: uuid.UUID | None, limit: int) -> list[dict]:
         await self.require_access(room_id, user_id)
         limit = max(1, min(limit, MAX_PAGE))

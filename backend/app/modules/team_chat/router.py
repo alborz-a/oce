@@ -135,6 +135,31 @@ async def list_messages(
     return [MessageResponse(**r) for r in rows]
 
 
+@router.get(
+    "/messages/search/",
+    response_model=list[MessageResponse],
+    dependencies=[Depends(RequirePermission("team_chat.read"))],
+)
+async def search_messages(
+    user_id: CurrentUserId,
+    session: SessionDep,
+    payload: CurrentUserPayload,
+    q: str = Query(min_length=2, max_length=200),
+    offset: int = Query(default=0, ge=0, le=5000),
+    limit: int = Query(default=20, ge=1, le=100),
+    svc: TeamChatService = Depends(_svc),
+) -> list[MessageResponse]:
+    """Text search across every room the caller can read (company, project, group, direct)."""
+    uid = uuid.UUID(str(user_id))
+    rooms = await svc.visible_rooms(uid)
+    if payload and payload.get("role") != "admin":
+        for pid in {p for p in rooms.values() if p}:
+            if "chat.read" not in await get_project_caps(session, user_id, pid):
+                rooms = {r: p for r, p in rooms.items() if p != pid}
+    rows = await svc.search_messages(list(rooms), q.strip(), offset, limit)
+    return [MessageResponse(**r) for r in rows]
+
+
 @router.post(
     "/rooms/{room_id}/messages/",
     response_model=MessageResponse,
