@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { MzIcon } from './MzIcon';
-import { uploadDocument } from '@/features/documents/api';
+import { uploadDocument, uploadRoomFile } from '@/features/documents/api';
 import { createMeeting, type MeetingType } from '@/features/meetings/api';
 import { createTask, updateTask } from '@/features/tasks/api';
 import { toPersianDigits } from '@/shared/lib/jalali';
@@ -23,6 +23,8 @@ export interface ComposerSendPayload {
 
 export interface ProjectStreamComposerProps {
   projectId: string;
+  /** Chat room the files are sent to; room membership authorises the upload (DM/group have no project). */
+  roomId?: string;
   currentUser?: {
     id: string;
     full_name?: string;
@@ -158,6 +160,7 @@ export function ProjectStreamComposer({
   replyTo,
   onCancelReply,
   onSend,
+  roomId,
   onTasksChanged,
   onMeetingsChanged,
 }: ProjectStreamComposerProps) {
@@ -226,7 +229,9 @@ export function ProjectStreamComposer({
         const uploaded: Array<{ id: string; name: string }> = [];
         for (const file of list) {
           const category = file.type.startsWith('image/') ? 'photo' : 'other';
-          const doc = await uploadDocument(projectId, file, category);
+          const doc = roomId
+            ? await uploadRoomFile(roomId, file, category)
+            : await uploadDocument(projectId, file, category);
           if (doc?.id) {
             uploaded.push({ id: doc.id, name: doc.name || file.name });
           }
@@ -240,7 +245,7 @@ export function ProjectStreamComposer({
         setUploading(false);
       }
     },
-    [projectId],
+    [projectId, roomId],
   );
 
   const handleSend = useCallback(async () => {
