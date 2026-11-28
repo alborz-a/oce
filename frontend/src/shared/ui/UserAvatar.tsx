@@ -61,7 +61,21 @@ export function UserAvatar({ url, alt, className, fallback }: UserAvatarProps) {
   }, [url]);
 
   if (!url || !src) {
-    return <>{fallback ?? <NeutralAvatarPlaceholder className="h-full w-full p-1 text-current opacity-85" />}</>;
+    // A caller that sizes the avatar (h-8 w-8 ...) gets a placeholder of that size, round and grey like a photo;
+    // without a className it fills its (sized) wrapper as before.
+    return (
+      <>
+        {fallback ?? (
+          <NeutralAvatarPlaceholder
+            className={
+              className
+                ? `${className} bg-[#e5e7eb] p-1 text-[#9ca3af]`
+                : 'h-full w-full p-1 text-current opacity-85'
+            }
+          />
+        )}
+      </>
+    );
   }
   return <img src={src} alt={alt} className={className ?? 'h-full w-full rounded-[inherit] object-cover'} />;
 }
