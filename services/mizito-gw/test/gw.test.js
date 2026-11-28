@@ -21,6 +21,7 @@ function mock(){return new Promise(ok=>{oce=http.createServer((req,res)=>{
   if(p==='/projects/'){hits.push('PROJECTS');return j(200,{items:[{id:uid(9000),name:'P',owner_id:TOK.tokA.id,status:'active'}],total:1})}
   if(/\/projects\/.*\/members\/$/.test(p)){hits.push('MEMBERS');return j(200,[])}
   if(p.endsWith('/messages/')){const b=q.get('before');const all=Array.from({length:250},(_,i)=>({id:uid(100+i),room_id:ROOM_A,author_id:TOK.tokA.id,text:'m'+i,created_at:new Date(1.7e12+i*1000).toISOString(),document_ids:[]}));const end=b?all.findIndex(m=>m.id===b):all.length;return j(200,all.slice(Math.max(0,end-Math.min(lim,100)),end).reverse())}
+  if(p==='/users/me/avatar/'&&(req.method==='PUT'||req.method==='DELETE'))return j(200,u);
   if(/\/file-url\/$/.test(p))return j(200,{url:'javascript:alert(1)'});
   j(404,{});
 });oce.listen(0,'127.0.0.1',ok)})}
@@ -69,6 +70,18 @@ test('upload: over the cap -> 413, filename sanitised',async()=>{
   let m=mp('a.png',200000);let r=await raw('/api/content/upload',{method:'POST',headers:{authorization:'Bearer tokA','content-type':'multipart/form-data; boundary='+m.bd,'content-length':m.body.length},body:m.body});assert.equal(r.status,413);
   m=mp('..%2f<x>.png',10);r=await raw('/api/content/upload',{method:'POST',headers:{authorization:'Bearer tokA','content-type':'multipart/form-data; boundary='+m.bd,'content-length':m.body.length},body:m.body});
   assert.equal(r.status,200);const j=JSON.parse(r.body);const nm=j.photo.name;assert.ok(!/[<>\/\\]/.test(nm),nm)});
+test('profile: updatePhoto sends the uploaded image to OCE avatar (PUT), removePhoto DELETEs, account info stubs answer',async()=>{
+  const bd='XB2',body=Buffer.concat([Buffer.from('--'+bd+'\r\nContent-Disposition: form-data; name="upload"; filename="me.png"\r\nContent-Type: image/png\r\n\r\n'),Buffer.alloc(10,65),Buffer.from('\r\n--'+bd+'--\r\n')]);
+  const up=await raw('/api/content/upload',{method:'POST',headers:{authorization:'Bearer tokA','content-type':'multipart/form-data; boundary='+bd,'content-length':body.length},body});
+  const id=JSON.parse(up.body).photo._id;
+  assert.equal((await api('profile/updatePhoto','tokB',{base:id,points:{}})).body.includes('no image'),true); // other user cannot use it
+  hits.length=0;const r=await api('profile/updatePhoto','tokA',{base:id,points:{}});assert.equal(JSON.parse(r.body).success,true);
+  assert.ok(hits.some(h=>h.startsWith('PUT /api/v1/users/me/avatar/ tokA')),hits.join('|'));
+  assert.equal(JSON.parse((await api('profile/updatePhoto','tokA',{base:id})).body).error,true); // consumed
+  assert.equal(JSON.parse((await api('profile/removePhoto','tokA')).body).success,true);assert.ok(hits.some(h=>h.startsWith('DELETE /api/v1/users/me/avatar/ tokA')));
+  const sec=JSON.parse((await api('profile/getProfileSecurity','tokA')).body);assert.deepEqual(sec.login_active_sessions,[]);
+  assert.equal(JSON.parse((await api('profile/getEmailInfo','tokA')).body).email_readonly,true);
+});
 test('oversized /api body -> 413',async()=>{
   const r=await raw('/api/chat/send',{method:'POST',headers:{authorization:'Bearer tokA'},body:'{"a":"'+'x'.repeat(2200000)+'"}'});assert.equal(r.status,413)});
 test('socket: junk frames (null, non-array, non-string token) do not crash the server',async()=>{

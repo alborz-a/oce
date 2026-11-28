@@ -108,7 +108,23 @@ async function cdn(c,name){
   return null;
 }
 
+// Account modal: the client uploads via /api/content/upload (PENDING), then calls profile.updatePhoto {base:<content id>,points}.
+// shortcut: crop points ignored, OCE centre-crops to a 256px square; upgrade if exact crop is wanted.
+async function setAvatar(c){
+  const p=PENDING.get(String(c.b.base||''));if(!p||p.user!==c.me.hexId||!isImg(p.mime,p.name))return {error:true,msg:'no image'};
+  const fd=new FormData();fd.append('file',new Blob([p.buf],{type:p.mime}),p.name);
+  const r=await fetch(BASE+'/api/v1/users/me/avatar/',{method:'PUT',headers:{authorization:'Bearer '+c.oce.token},body:fd,signal:AbortSignal.timeout(30000)});
+  if(r.status===401)throw new Unauthorized('oce 401');
+  if(!r.ok)throw new Error('oce avatar '+r.status);
+  PENDING.delete(String(c.b.base));require('../lib/oce').dropMe(c.oce.token);return {success:true};
+}
+async function dropAvatar(c){await c.oce.call('DELETE','/users/me/avatar/');require('../lib/oce').dropMe(c.oce.token);return {success:true}}
+
 function mkRoutes(chat){return {
+  '/api/profile/updatePhoto':setAvatar,'/api/profile/removePhoto':dropAvatar,
+  // account modal reads these on open; 404 shows «بخشی از اطلاعات حساب دریافت نشد». No OCE data behind them yet.
+  '/api/profile/getEmailInfo':async c=>({email:c.me.raw.email||'',verified_email:true,email_send_notifications:false,email_readonly:true,pending_email:'',email_verification_expired:false}),
+  '/api/profile/getProfileSecurity':async()=>({login_active_sessions:[],login_attempt_history:[],login_success_history:[],two_step_login:false,has_phone:false,security_code_available:false,totp_enabled:false}),
   '/api/content/getDownloadLink':async c=>String(c.b.content||''),
   '/api/chat/send':async c=>{
     const m=c.b.media;if(!m||!(m._==='messageMediaPhoto'||m._==='messageMediaDocument'))return chat.routes['/api/chat/send'](c);

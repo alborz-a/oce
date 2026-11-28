@@ -5,6 +5,7 @@ const crypto=require('crypto');
 const ME_TTL=60000, ME_MAX=2000, TIMEOUT=+process.env.OCE_TIMEOUT_MS||30000, meCache=new Map(), meInFlight=new Map();
 const keyOf=t=>crypto.createHash('sha256').update(t).digest('hex');
 function sweepMe(){const n=Date.now();for(const [k,v] of meCache)if(v.exp<=n)meCache.delete(k);while(meCache.size>=ME_MAX)meCache.delete(meCache.keys().next().value)}
+const dropMe=t=>meCache.delete(keyOf(t));
 class Unauthorized extends Error{}
 function client(token){
   if(!token) throw new Unauthorized('no token');
@@ -25,4 +26,4 @@ function client(token){
     meInFlight.set(k,p);try{return await p}finally{meInFlight.delete(k)}};
   return o;
 }
-module.exports={client,hex,Unauthorized,BASE,TIMEOUT};
+module.exports={client,hex,Unauthorized,BASE,TIMEOUT,dropMe};
