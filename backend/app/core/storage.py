@@ -1261,6 +1261,13 @@ class S3StorageBackend(StorageBackend):
                     raise FileNotFoundError(f"No blob at key: {key}") from exc
                 raise
             async with resp["Body"] as body:
+                # Some aiobotocore/aiohttp pairs hand back the raw aiohttp response, whose read() takes no size
+                # (TypeError) and answered every chat/file read with an empty body. Its StreamReader chunks fine.
+                reader = getattr(body, "content", None)
+                if reader is not None and hasattr(reader, "iter_chunked"):
+                    async for chunk in reader.iter_chunked(self._STREAM_CHUNK_SIZE):
+                        yield chunk
+                    return
                 while True:
                     chunk = await body.read(self._STREAM_CHUNK_SIZE)
                     if not chunk:
