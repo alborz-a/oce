@@ -41,6 +41,7 @@ from app.modules.team_chat.schemas import (
     RoomCreate,
     RoomResponse,
 )
+from app.modules.team_chat.caption import CAPTION_ERROR, caption_ok
 from app.modules.team_chat.service import TeamChatService
 
 router = APIRouter(tags=["team_chat"])
@@ -174,15 +175,17 @@ async def post_message(
     payload: CurrentUserPayload,
     svc: TeamChatService = Depends(_svc),
 ) -> MessageResponse:
-    if payload and payload.get("role") != "admin":
-        room = await svc.get_room(room_id)
-        if room and room.project_id:
-            caps = await get_project_caps(session, user_id, room.project_id)
-            if "chat.write" not in caps:
-                raise HTTPException(
-                    status_code=403,
-                    detail="project_capability_required:chat.write",
-                )
+    room = await svc.get_room(room_id)
+    if payload and payload.get("role") != "admin" and room and room.project_id:
+        caps = await get_project_caps(session, user_id, room.project_id)
+        if "chat.write" not in caps:
+            raise HTTPException(
+                status_code=403,
+                detail="project_capability_required:chat.write",
+            )
+    # Users only: import_history/bots do not pass here. DM and company rooms stay caption-free.
+    if body.document_ids and room.kind in ("project", "group") and not caption_ok(body.text):
+        raise HTTPException(status_code=422, detail=CAPTION_ERROR)
     row = await svc.post_message(
         room_id,
         uuid.UUID(str(user_id)),
@@ -226,7 +229,7 @@ async def upload_room_file(
     if not allowed:
         raise HTTPException(status_code=429, detail="Too many uploads", headers={"Retry-After": "60"})
     project_id = await svc.upload_project_id(room)
-    doc = await DocumentService(session).upload_document(project_id, file, category, str(user_id))
+    doc = await DocumentService(session).upload_document(project_id, file, category, str(user_id), shrink_images=True)
     return {"id": doc.id, "name": doc.name, "mime_type": doc.mime_type, "size": doc.file_size, "project_id": doc.project_id}
 
 

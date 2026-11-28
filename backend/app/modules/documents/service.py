@@ -411,6 +411,22 @@ def _keep_photo_gps() -> bool:
     return os.environ.get("OE_PHOTO_KEEP_EXIF_GPS", "").strip().lower() in {"1", "true", "yes", "on"}
 
 
+_EXT_FOR_FORMAT = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp"}
+_MIME_FOR_FORMAT = {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp"}
+
+
+async def _shrink_upload(name: str, mime: str, content: bytes) -> tuple[str, str, bytes]:
+    """Shrink an uploaded image; the name/mime follow the output format when it changed (PNG -> JPEG)."""
+    from app.core.image_shrink import shrink_image
+
+    out, fmt = await asyncio.to_thread(shrink_image, content)
+    if fmt is None:
+        return name, mime, content
+    if _MIME_FOR_FORMAT[fmt] != mime:
+        name = Path(name).with_suffix(_EXT_FOR_FORMAT[fmt]).name
+    return name, _MIME_FOR_FORMAT[fmt], out
+
+
 def _strip_exif_gps(source_bytes: bytes) -> bytes:
     """Return the image without its EXIF GPS block, or unchanged if it has none.
 
@@ -622,6 +638,7 @@ class DocumentService:
         file: UploadFile,
         category: str,
         user_id: str,
+        shrink_images: bool = False,
     ) -> Document:
         """Upload a file and create a document record.
 
@@ -735,6 +752,9 @@ class DocumentService:
         # into the DB and downstream consumers (vector indexer, viewers)
         # would happily trust it.
         stored_mime = _mime_for_upload(detected_type, safe_name)
+
+        if shrink_images and stored_mime in ("image/jpeg", "image/png", "image/webp"):
+            safe_name, stored_mime, content = await _shrink_upload(safe_name, stored_mime, content)
 
         # Build storage path with UUID prefix to avoid collisions
         file_uuid = uuid.uuid4().hex[:12]
@@ -1752,6 +1772,9 @@ class PhotoService:
         )
         if suggestion is not None:
             ai_meta["category_suggestion"] = suggestion
+
+        # 2b) Shrink (long side 1280, q75, EXIF-rotated, metadata dropped). Runs after the EXIF reads above.
+        safe_name, stored_mime, content = await _shrink_upload(safe_name, stored_mime, content)
 
         # 3) Drop the GPS block from the stored file unless the deployer opted
         #    to keep it. Runs after the reads above, so the coordinates still
