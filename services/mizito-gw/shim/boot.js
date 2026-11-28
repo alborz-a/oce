@@ -40,6 +40,12 @@ function redirOk(){try{var now=Date.now(),a=JSON.parse(sessionStorage.getItem('r
 var SWITCH_RE=/#\/(workspace_switching|ws\/choose)/;
 function switchGuard(){try{if(SWITCH_RE.test(location.hash)&&redirOk())location.hash='#/ws/home'}catch(e){}}
 try{window.addEventListener('hashchange',switchGuard);switchGuard()}catch(e){}
+// Menu gate: customer file + monitoring stay hidden until /api/workspace/getAccess says yes; a no also bounces their routes to home.
+try{var NA=document.createElement('style');NA.id='rs-noaccess';NA.textContent='.menu_crm,.menu_monitoring{display:none!important}';(document.head||document.documentElement).appendChild(NA);
+var NA_RE=/#\/ws\/(cu|monitoring)/;
+var denied=false;function gateRoute(){try{if(denied&&NA_RE.test(location.hash))location.hash='#/ws/home'}catch(e){}}
+window.addEventListener('hashchange',gateRoute);gateRoute();
+var tk=read();if(tk)fetch(BASE+'/api/workspace/getAccess',{method:'POST',headers:{authorization:'Bearer '+tk,'content-type':'application/json'},body:'{}'}).then(function(r){return r.ok?r.json():null}).then(function(a){if(!a)return;if(a.crm){if(NA.parentNode)NA.parentNode.removeChild(NA)}else{denied=true;gateRoute()}}).catch(function(){})}catch(e){}
 // Tab title: gateway shell keeps رویال استار on every route (Mizito a_.js sets document.title to the workspace name).
 var FA_TITLE='رویال استار';var OLD_UI='__OLD_UI__'==='1';var OLD_BRAND='__OLD_BRAND__'==='1';function pinTitle(){if(OLD_BRAND)return;try{if(document.title!==FA_TITLE)document.title=FA_TITLE}catch(e){}}
 // Hide workspace switcher/create card and support/help buttons that render after the CSS (class list mirrors brand.js HIDE_SEL).
