@@ -45,7 +45,7 @@ try{var NA=document.createElement('style');NA.id='rs-noaccess';NA.textContent='.
 var NA_RE=/#\/ws\/(cu|monitoring)/;
 var denied=false;function gateRoute(){try{if(denied&&NA_RE.test(location.hash))location.hash='#/ws/home'}catch(e){}}
 window.addEventListener('hashchange',gateRoute);gateRoute();
-var tk=read();if(tk)fetch(BASE+'/api/workspace/getAccess',{method:'POST',headers:{authorization:'Bearer '+tk,'content-type':'application/json'},body:'{}'}).then(function(r){return r.ok?r.json():null}).then(function(a){if(!a)return;if(a.crm){if(NA.parentNode)NA.parentNode.removeChild(NA)}else{denied=true;gateRoute()}}).catch(function(){})}catch(e){}
+var tk=read();if(tk)fetch(BASE+'/api/workspace/getAccess',{method:'POST',headers:{'content-type':'application/json'},body:'{}'}).then(function(r){return r.ok?r.json():null}).then(function(a){if(!a)return;if(a.crm){if(NA.parentNode)NA.parentNode.removeChild(NA)}else{denied=true;gateRoute()}}).catch(function(){})}catch(e){}
 // Tab title: gateway shell keeps رویال استار on every route (Mizito a_.js sets document.title to the workspace name).
 var FA_TITLE='رویال استار';var OLD_UI='__OLD_UI__'==='1';var OLD_BRAND='__OLD_BRAND__'==='1';function pinTitle(){if(OLD_BRAND)return;try{if(document.title!==FA_TITLE)document.title=FA_TITLE}catch(e){}}
 // Hide workspace switcher/create card and support/help buttons that render after the CSS (class list mirrors brand.js HIDE_SEL).
