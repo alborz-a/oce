@@ -54,3 +54,21 @@
 .mz-letters-label-list { list-style: none; margin: 0; padding: 8px 20px; display: flex; flex-direction: column; gap: 6px; }
 .mz-letters-avatar-box { display: inline-flex; width: 28px; height: 28px; flex: none; overflow: hidden; border-radius: 50%; background: #e5e7eb; color: #6b7280; }
 .mz-letters-avatar-box > img, .mz-letters-avatar-box > svg { width: 100%; height: 100%; max-width: 100%; object-fit: cover; }
+
+/* Phone width (390 design, 360/430 checked): Mizito single column. */
+@media (max-width: 600px) {
+  .mz-letters-head, .mz-letters-title, .mz-letters-tabs, .mz-letters-toolbar,
+  .mz-letters-filter-panel, .mz-letters-label-filter, .mz-letters-labels,
+  .mz-letters-group, .mz-letters-row, .mz-letters-detail, .mz-letters-label-list { padding-left: 12px; padding-right: 12px; }
+  .mz-letters-title { font-size: 18px; }
+  .mz-letters-tab { padding: 8px 10px; }
+  .mz-letters-row { grid-template-columns: 1fr; gap: 4px; }
+  .mz-letters-row-meta { justify-content: space-between; }
+  .mz-letters-filter-panel input { flex: 1 1 100%; min-width: 0; }
+  .mz-letters-meta { flex-direction: column; }
+  .mz-letters-meta-box { min-width: 0; width: 100%; box-sizing: border-box; }
+  .mz-letters-detail-subject { font-size: 16px; overflow-wrap: anywhere; }
+  .mz-letters-modal-backdrop { align-items: flex-end; }
+  .mz-letters-modal { width: 100%; max-height: 92vh; border-radius: 12px 12px 0 0; padding: 12px; box-sizing: border-box; }
+  .mz-letters-picker-list { max-height: 40vh; }
+}

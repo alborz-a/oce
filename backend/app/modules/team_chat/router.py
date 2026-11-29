@@ -22,7 +22,7 @@ import logging
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, WebSocket, WebSocketDisconnect
 
 from app.config import get_settings
 from app.core.ws_auth import refuse_socket, resolve_socket_token
@@ -41,6 +41,7 @@ from app.modules.team_chat.schemas import (
     RoomCreate,
     RoomResponse,
 )
+from app.modules.team_chat.caption import CAPTION_ERROR, caption_ok
 from app.modules.team_chat.service import TeamChatService
 
 router = APIRouter(tags=["team_chat"])
@@ -135,6 +136,31 @@ async def list_messages(
     return [MessageResponse(**r) for r in rows]
 
 
+@router.get(
+    "/messages/search/",
+    response_model=list[MessageResponse],
+    dependencies=[Depends(RequirePermission("team_chat.read"))],
+)
+async def search_messages(
+    user_id: CurrentUserId,
+    session: SessionDep,
+    payload: CurrentUserPayload,
+    q: str = Query(min_length=2, max_length=200),
+    offset: int = Query(default=0, ge=0, le=5000),
+    limit: int = Query(default=20, ge=1, le=100),
+    svc: TeamChatService = Depends(_svc),
+) -> list[MessageResponse]:
+    """Text search across every room the caller can read (company, project, group, direct)."""
+    uid = uuid.UUID(str(user_id))
+    rooms = await svc.visible_rooms(uid)
+    if payload and payload.get("role") != "admin":
+        for pid in {p for p in rooms.values() if p}:
+            if "chat.read" not in await get_project_caps(session, user_id, pid):
+                rooms = {r: p for r, p in rooms.items() if p != pid}
+    rows = await svc.search_messages(list(rooms), q.strip(), offset, limit)
+    return [MessageResponse(**r) for r in rows]
+
+
 @router.post(
     "/rooms/{room_id}/messages/",
     response_model=MessageResponse,
@@ -149,15 +175,17 @@ async def post_message(
     payload: CurrentUserPayload,
     svc: TeamChatService = Depends(_svc),
 ) -> MessageResponse:
-    if payload and payload.get("role") != "admin":
-        room = await svc.get_room(room_id)
-        if room and room.project_id:
-            caps = await get_project_caps(session, user_id, room.project_id)
-            if "chat.write" not in caps:
-                raise HTTPException(
-                    status_code=403,
-                    detail="project_capability_required:chat.write",
-                )
+    room = await svc.require_access(room_id, uuid.UUID(str(user_id)))
+    if payload and payload.get("role") != "admin" and room.project_id:
+        caps = await get_project_caps(session, user_id, room.project_id)
+        if "chat.write" not in caps:
+            raise HTTPException(
+                status_code=403,
+                detail="project_capability_required:chat.write",
+            )
+    # Users only: import_history/bots do not pass here. Only DM rooms stay caption-free.
+    if body.document_ids and room.kind != "dm" and not caption_ok(body.text):
+        raise HTTPException(status_code=422, detail=CAPTION_ERROR)
     row = await svc.post_message(
         room_id,
         uuid.UUID(str(user_id)),
@@ -168,6 +196,57 @@ async def post_message(
         metadata=body.metadata,
     )
     return MessageResponse(**row)
+
+
+@router.post(
+    "/rooms/{room_id}/files/",
+    status_code=201,
+    dependencies=[Depends(RequirePermission("team_chat.create"))],
+)
+async def upload_room_file(
+    room_id: uuid.UUID,
+    user_id: CurrentUserId,
+    session: SessionDep,
+    payload: CurrentUserPayload,
+    category: str = Query(default="other", max_length=40),
+    file: UploadFile = File(...),
+    svc: TeamChatService = Depends(_svc),
+) -> dict[str, Any]:
+    """Send-a-file step 1: store the file for a room the caller belongs to (own project, else MZ-GENERAL).
+
+    Authorised by ROOM access only; the caller needs no membership of the storing project.
+    The returned ``id`` goes into ``document_ids`` of ``POST rooms/{id}/messages/``.
+    """
+    from app.core.rate_limiter import upload_limiter
+    from app.modules.documents.service import DocumentService
+
+    uid = uuid.UUID(str(user_id))
+    room = await svc.require_access(room_id, uid)
+    if payload and payload.get("role") != "admin" and room.project_id:
+        if "chat.write" not in await get_project_caps(session, user_id, room.project_id):
+            raise HTTPException(status_code=403, detail="project_capability_required:chat.write")
+    allowed, _ = upload_limiter.is_allowed(str(user_id))
+    if not allowed:
+        raise HTTPException(status_code=429, detail="Too many uploads", headers={"Retry-After": "60"})
+    project_id = await svc.upload_project_id(room)
+    doc = await DocumentService(session).upload_document(project_id, file, category, str(user_id))
+    return {"id": doc.id, "name": doc.name, "mime_type": doc.mime_type, "size": doc.file_size, "project_id": doc.project_id}
+
+
+@router.get("/files/{document_id}/", dependencies=[Depends(RequirePermission("team_chat.read"))])
+async def get_room_file(
+    document_id: uuid.UUID,
+    user_id: CurrentUserId,
+    session: SessionDep,
+    svc: TeamChatService = Depends(_svc),
+):  # type: ignore[no-untyped-def]
+    """Send-a-file step 3: read a chat file. Allowed only through a room the caller can access (404 otherwise)."""
+    from app.modules.documents.router import serve_document_file
+    from app.modules.documents.service import DocumentService
+
+    if not await svc.can_read_document(document_id, uuid.UUID(str(user_id))):
+        raise HTTPException(status_code=404, detail="File not found")
+    return await serve_document_file(await DocumentService(session).get_document(document_id))
 
 
 @router.patch(

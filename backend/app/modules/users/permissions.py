@@ -15,6 +15,8 @@ def register_user_permissions() -> None:
             "users.read": Role.MANAGER,
             "users.create": Role.ADMIN,
             "users.update": Role.ADMIN,
+            # Only the organisational position (job title); managers set it from the Mizito members page.
+            "users.set_job_title": Role.MANAGER,
             "users.delete": Role.ADMIN,
             "users.api_keys.manage": Role.EDITOR,
         },

@@ -56,9 +56,11 @@ export function StreamPhotoBubbleCard({
 }: StreamPhotoBubbleCardProps) {
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
   const photos = item.rawPhotos ?? [];
-  const visiblePhotos = photos.slice(0, 4);
-  const extraCount = Math.max(0, photos.length - visiblePhotos.length);
-  const pendingPhotoIds = item.pendingPhotoIds ?? [];
+  const allPending = item.pendingPhotoIds ?? [];
+  const pendingPhotoIds = allPending.slice(0, 4);
+  const visiblePhotos = photos.slice(0, 4 - pendingPhotoIds.length);
+  const extraCount = Math.max(0, photos.length + allPending.length - 4);
+  const [pendingOpen, setPendingOpen] = useState<string | null>(null);
   const sharedCaption =
     parseRawFileTags(item.text ?? '').text.trim() ||
     photos.find((p) => Boolean(p.caption?.trim()))?.caption?.trim() ||
@@ -92,31 +94,44 @@ export function StreamPhotoBubbleCard({
         )}
 
         <div className="w-[270px] max-w-full overflow-hidden rounded-[8px] border border-[#e0e0e0] bg-white p-1.5 shadow-[0_1px_1px_rgba(0,0,0,0.04)]">
-          <div className="space-y-1.5">
-            {pendingPhotoIds.map((photoId) => (
-              <PendingPhotoTile key={`pending-${photoId}`} photoId={photoId} />
+          <div
+            className={`grid gap-1 ${visiblePhotos.length + pendingPhotoIds.length > 1 ? 'grid-cols-2' : 'grid-cols-1'}`}
+            data-testid="photo-grid"
+          >
+            {pendingPhotoIds.map((photoId, pIdx) => (
+              <PendingPhotoTile
+                key={`pending-${photoId}`}
+                photoId={photoId}
+                grid={visiblePhotos.length + pendingPhotoIds.length > 1}
+                extra={visiblePhotos.length === 0 && pIdx === pendingPhotoIds.length - 1 ? extraCount : 0}
+                onOpen={setPendingOpen}
+              />
             ))}
             {visiblePhotos.map((photo, idx) => {
               const isOverflowTile = idx === visiblePhotos.length - 1 && extraCount > 0;
+              const single = visiblePhotos.length + pendingPhotoIds.length === 1;
               return (
                 <button
                   key={photo.id}
                   type="button"
                   onClick={() => handlePhotoClick(idx)}
-                  className="group/tile relative block w-full overflow-hidden rounded-[6px] bg-[#f2f4f7] text-start focus:outline-none focus:ring-2 focus:ring-[#3078ab]"
+                  className={`group/tile relative block w-full overflow-hidden rounded-[6px] bg-[#f2f4f7] text-start focus:outline-none focus:ring-2 focus:ring-[#3078ab] ${
+                    single ? 'aspect-[4/3]' : 'aspect-square'
+                  }`}
                   aria-label={photo.caption || photo.filename || 'مشاهده تصویر'}
                 >
                   <AuthImage
                     src={getThumbUrl(photo)}
                     alt={photo.caption || photo.filename || 'تصویر پروژه'}
-                    className="mz-media-block aspect-[4/3] w-[260px] max-w-full rounded-[6px] object-cover shadow-md"
+                    loading="lazy"
+                    className="mz-media-block h-full w-full rounded-[6px] object-cover"
                     placeholder={
-                      <div className="flex h-40 w-full items-center justify-center bg-[#f2f4f7] text-[#909090]">
+                      <div className="flex h-full min-h-24 w-full items-center justify-center bg-[#f2f4f7] text-[#909090]">
                         <MzIcon name="image" size={24} />
                       </div>
                     }
                     fallback={
-                      <div className="flex h-36 w-full flex-col items-center justify-center gap-1 bg-[#f5f6f8] text-[11px] text-[#909090]">
+                      <div className="flex h-full min-h-24 w-full flex-col items-center justify-center gap-1 bg-[#f5f6f8] text-[11px] text-[#909090]">
                         <MzIcon name="image" size={22} />
                         <span>پیش‌نمایش در دسترس نیست</span>
                       </div>
@@ -183,6 +198,15 @@ export function StreamPhotoBubbleCard({
         >
           {getInitials(item.authorName)}
         </div>
+      )}
+
+      {pendingOpen && (
+        <ChatPhotoLightbox
+          photos={[{ id: pendingOpen, url: pendingOpen, name: 'تصویر' }]}
+          index={0}
+          onClose={() => setPendingOpen(null)}
+          onIndexChange={() => undefined}
+        />
       )}
 
       {!onOpenPhoto && lightboxIdx !== null && lightboxPhotos.length > 0 && (

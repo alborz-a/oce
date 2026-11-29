@@ -2398,6 +2398,11 @@ async def download_document(
     """
     doc = await service.get_document(document_id)
     await verify_project_access(doc.project_id, user_id, session)
+    return await serve_document_file(doc)
+
+
+async def serve_document_file(doc) -> FileResponse:  # type: ignore[no-untyped-def]
+    """Stream a document's blob. The caller has already authorised access (project or chat room)."""
     if object_store.is_object_path(doc.file_path):
         return await object_store.stream_response(  # type: ignore[return-value]
             doc.file_path, doc.name, _serve_media_type(doc.name, doc.mime_type)

@@ -54,11 +54,14 @@ test('non-object JSON body does not 500-loop or crash',async()=>{
   const r=await raw('/api/chat/getHistory',{method:'POST',headers:{authorization:'Bearer tokA'},body:'null'});assert.equal(r.status,200)});
 test('me cache keyed by full token: same 40-char tail with other head is rejected',async()=>{
   await api('workspace/userId','tokA');const r=await api('workspace/userId','X'+'tokA');assert.equal(r.status,401)});
-test('avatar proxy: html upstream is never served as html; odd paths 404',async()=>{
+test('avatar proxy: html upstream is never served as html; every avatar miss answers 200 placeholder',async()=>{
   const r=await raw('/cdn/av-cccccccc0000000000000000',{headers:{authorization:'Bearer tokA'}});
-  assert.equal(r.status,200);assert.equal(r.headers['content-type'],'application/octet-stream');assert.equal(r.headers['x-content-type-options'],'nosniff');assert.match(r.headers['content-security-policy'],/sandbox/);
-  // 'dddd' avatar_url starts with // -> not proxied
-  const r2=await raw('/cdn/av-dddddddd0000000000000000',{headers:{authorization:'Bearer tokA'}});assert.ok(r2.status===404||r2.status===200);assert.notEqual(r2.status,302)});
+  assert.equal(r.status,200);assert.equal(r.headers['content-type'],'image/png');assert.equal(r.headers['x-content-type-options'],'nosniff');assert.equal(r.body,'PNG');
+  // 'dddd' avatar_url starts with // -> placeholder, never 404, never 302
+  const r2=await raw('/cdn/av-dddddddd0000000000000000',{headers:{authorization:'Bearer tokA'}});assert.equal(r2.status,200);assert.equal(r2.headers['content-type'],'image/png');assert.equal(r2.body,'PNG');
+  // unknown avatar id, and the dl/ form, also 200 image
+  for(const pth of ['/cdn/av-eeeeeeee0000000000000000','/cdn/dl/av-eeeeeeee0000000000000000']){const r3=await raw(pth,{headers:{authorization:'Bearer tokA'}});assert.equal(r3.status,200);assert.equal(r3.headers['content-type'],'image/png')}
+});
 test('non-http presigned redirect is dropped',async()=>{
   const r=await raw('/cdn/ph-'+'a'.repeat(32),{headers:{authorization:'Bearer tokA'}});assert.notEqual(r.status,302);assert.ok(!(r.headers.location||'').startsWith('javascript'))});
 test('upload: over the cap -> 413, filename sanitised',async()=>{
@@ -72,10 +75,17 @@ test('socket: junk frames (null, non-array, non-string token) do not crash the s
   const ws=new WS('ws://127.0.0.1:'+GW+'/socket.io/?EIO=3&transport=websocket');await new Promise(r=>ws.on('open',r));
   for(const f of ['42null','42"x"','42{"a":1}','42[["authenticate"]]','42["authenticate",{"token":5}]','42[','4','']) ws.send(f);
   await new Promise(r=>setTimeout(r,150));assert.equal((await raw('/healthz')).status,200);ws.close()});
+test('socket: /_rs/socket.io and /socket.io both upgrade and send the engine.io open packet',async()=>{
+  for(const p of ['/_rs/socket.io/?EIO=3&transport=websocket','/socket.io/?EIO=3&transport=websocket']){
+    const ws=new WS('ws://127.0.0.1:'+GW+p);const first=await new Promise((ok,no)=>{ws.on('message',d=>ok(String(d)));ws.on('error',no);setTimeout(()=>no(new Error('timeout '+p)),5000)});
+    assert.match(first,/^0\{"sid":"[^"]+"/,p);ws.close()}});
+test('socket: upgrade on an unknown path is refused',async()=>{
+  const ws=new WS('ws://127.0.0.1:'+GW+'/foo/socket.io/?EIO=3&transport=websocket');
+  await assert.rejects(new Promise((ok,no)=>{ws.on('open',ok);ws.on('error',no);ws.on('unexpected-response',(q,s)=>no(new Error('http '+s.statusCode)))}))});
 test('dashboard summary is built from the caller, no frozen Mizito snapshot',async()=>{
   const r=await api('dashboard/getAllSummary','tokA');const j=JSON.parse(r.body);assert.ok(Array.isArray(j)&&j.length===1);assert.ok(!/ساختمانی|بیزینس/.test(r.body));assert.equal(j[0].task.overdue,0)});
 test('chat history pages past 100 and reports messages_count',async()=>{
-  const d=ROOM_A.replace(/-/g,'').slice(0,24);const h=JSON.parse((await api('chat/getHistory','tokA',{dialog:d})).body);assert.equal(h.length,250);
+  const d=ROOM_A.replace(/-/g,'').slice(0,24);const h=JSON.parse((await api('chat/getHistory','tokA',{dialog:d,limit:100})).body);assert.equal(h.length,100);const h2=JSON.parse((await api('chat/getHistory','tokA',{dialog:d,limit:100,offset:200})).body);assert.equal(h2.length,50);
   const v=JSON.parse((await api('chat/getChatView','tokA',{dialog:d})).body);assert.equal(v.messages_count,250);assert.equal(v.seen[0].seen_count,250)});
 test('tasks: pages past 500, assignee comes from responsible_id',async()=>{
   const r=JSON.parse((await api('tasks/getAll','tokA',{})).body);assert.equal(r.length,600);
@@ -86,7 +96,7 @@ test('letters: pages past 100, getHistory returns thread shape',async()=>{
   assert.equal((await api('inbox/getHistory','tokB',{thread:r[3].thread})).body,'{}')});
 test('caches: repeated routes hit OCE once; cache is per token',async()=>{
   hits.length=0;await api('projects/getList','tokA');await api('projects/getList','tokA');await api('projects/getList','tokA');
-  assert.equal(hits.filter(x=>x==='PROJECTS').length,1);assert.equal(hits.filter(x=>x==='MEMBERS').length,1);
+  assert.ok(hits.filter(x=>x==='PROJECTS').length<=1);assert.ok(hits.filter(x=>x==='MEMBERS').length<=1);// <=1: workspace/userId warms the cache earlier in the run
   const rooms0=hits.filter(x=>x.includes('/team-chat/rooms/ ')).length;await api('chat/getDialogs','tokA');await api('chat/getDialogs','tokA');assert.ok(hits.filter(x=>x.includes('/team-chat/rooms/ ')).length-rooms0<=1);
   assert.equal(JSON.parse((await api('projects/getList','tokB')).body).projects.length,1)});
 test('nginx snippet carries body cap and rate limit',()=>{const n=fs.readFileSync(path.join(__dirname,'../nginx.snippet.conf'),'utf8');assert.match(n,/client_max_body_size 26m/);assert.match(n,/limit_req_zone/);assert.match(n,/map \$http_upgrade \$connection_upgrade/)});
@@ -102,7 +112,8 @@ test('manifest icons carry the BASE prefix and Royal Star name',async()=>{
   fs.writeFileSync(path.join(mirror,'manifest.webmanifest'),JSON.stringify({name:'Mizito',short_name:'Mizito',icons:[{src:'/assets/img/icon-192.png',sizes:'192x192'},{src:'/assets/img/icon-512.png',sizes:'512x512'}]}));
   const r=await raw('/manifest.webmanifest');const m=JSON.parse(r.body);
   assert.strictEqual(m.name,'رویال استار');assert.strictEqual(m.short_name,'رویال استار');
-  for(const i of m.icons)assert.ok(i.src.startsWith('/_rs/assets/img/'),i.src);
+  for(const i of m.icons){assert.ok(i.src.startsWith('/_rs/assets/img/'),i.src);assert.match(i.src,/icon-v2-/)}
+  assert.match(String(r.headers['cache-control']),/no-cache/);
 });
 test('splash loader is blanked in served index (no logo, no text, no dots)',async()=>{
   const r=await raw('/_rs/');assert.strictEqual(r.status,200);
@@ -110,10 +121,10 @@ test('splash loader is blanked in served index (no logo, no text, no dots)',asyn
   assert.ok(/<base href="\/_rs\/">/.test(r.body));assert.ok(!/mizito\.svg|app-loading-title/.test(r.body));
 });
 test('office icons served from overrides (favicon, apple-touch 152/167, 192, 512)',async()=>{
-  for(const p of ['/assets/img/icons/icon_152.png','/assets/img/icons/icon_167.png','/assets/img/icon-192.png','/assets/img/icon-512.png','/assets/img/favicon.ico']){
+  for(const p of ['/assets/img/icons/icon-v2-152.png','/assets/img/icons/icon-v2-167.png','/assets/img/icon-v2-192.png','/assets/img/icon-v2-512.png','/assets/img/favicon-v2.ico']){
     const r=await raw(p);assert.strictEqual(r.status,200,p);assert.ok(r.body.length>100,p);
   }
-  const ico=await raw('/assets/img/favicon.ico');assert.match(String(ico.headers['content-type']),/image\/x-icon/);
+  const ico=await raw('/assets/img/favicon-v2.ico');assert.match(String(ico.headers['content-type']),/image\/x-icon/);
 });
 test('missing art images answer a 200 transparent placeholder, real files win, non-image stays 404',async()=>{
   const cc={'cache-control':'public, max-age=300'};
@@ -128,4 +139,118 @@ test('missing art images answer a 200 transparent placeholder, real files win, n
   assert.equal((await raw('/assets/img/../../../etc/none.png')).status,403);
   assert.equal((await raw('/views/missing.html')).status,404);
   assert.equal((await raw('/api/v1/none.png')).status,404);
+});
+
+// shim logout: runs shim/boot.js in a vm sandbox with fake browser globals. Checks OCE keys, oce_ui cookie, /login target, 401 path, no loop.
+function runShim(){
+  const mkStore=()=>{const m=new Map();return {getItem:k=>m.has(k)?m.get(k):null,setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k),_m:m}};
+  const ls=mkStore(),ss=mkStore();ls.setItem('oe_access_token','TOK-A');ls.setItem('oe_refresh_token','REF-A');
+  const cookies=[],lis={},timers=[],navs=[];let fetchStatus=200;const calls=[];
+  const doc={cookie:'',body:{},addEventListener:(t,f)=>{(lis[t]=lis[t]||[]).push(f)},querySelectorAll:()=>[],open(){},write(){},close(){}};
+  const sandbox={location:{origin:'https://p.test',pathname:'/_rs/',search:'',hash:'',replace:u=>navs.push(u),stop:()=>{}},localStorage:ls,sessionStorage:ss,document:new Proxy(doc,{set(t,k,v){if(k==='cookie')cookies.push(String(v));else t[k]=v;return true}}),
+    window:{stop(){},fetch:(a,b)=>{calls.push(a);return Promise.resolve({status:fetchStatus})}},XMLHttpRequest:function(){},NodeFilter:{SHOW_TEXT:4},MutationObserver:function(){this.observe=()=>{}},setTimeout:f=>{timers.push(f);return 0},clearTimeout(){}, console};
+  sandbox.window.XMLHttpRequest=sandbox.XMLHttpRequest;sandbox.XMLHttpRequest.prototype={open(){},send(){},setRequestHeader(){},addEventListener(){}};
+  sandbox.window.document=sandbox.document;sandbox.window.location=sandbox.location;
+  let src=fs.readFileSync(path.join(__dirname,'..','shim','boot.js'),'utf8').replace('__OCE_LOGIN__','/login').replace('__HIDE_SEL__','.none');
+  const ctx=vm.createContext(sandbox);vm.runInContext(src,ctx);
+  return {ls,ss,cookies,lis,timers,navs,calls,setStatus:s=>{fetchStatus=s},win:sandbox.window};
+}
+test('shim logout: API logout clears OCE keys and oce_ui cookie, then /login',async()=>{
+  const s=runShim();
+  await s.win.fetch('https://p.test/auth/logout',{method:'POST'});await new Promise(r=>setImmediate(r));
+  assert.equal(s.ls.getItem('oe_access_token'),null);assert.equal(s.ls.getItem('oe_refresh_token'),null);assert.equal(s.ls.getItem('token'),null);assert.equal(s.ss.getItem('oe_access_token'),null);
+  assert.ok(s.cookies.some(c=>/^oce_ui=;.*Max-Age=0/.test(c)&&/Path=\//.test(c)&&/Secure/.test(c)&&/SameSite=Lax/.test(c)));
+  assert.deepEqual(s.navs,['/login']);
+});
+test('shim logout: menu click (ng-click logout()) clears and goes to /login via timer fallback once',async()=>{
+  const s=runShim();const click=s.lis.click[0];
+  click({target:{nodeType:1,getAttribute:n=>n==='ng-click'?'logout()':null,parentNode:null}});
+  assert.equal(s.ls.getItem('oe_access_token'),null);assert.ok(s.cookies.some(c=>/^oce_ui=;.*Max-Age=0/.test(c)));assert.equal(s.timers.length,1);s.timers[0]();s.timers[0]();
+  assert.equal(s.ls.getItem('oe_access_token'),null);assert.deepEqual(s.navs,['/login']);
+});
+test('shim 401 path keeps oce_ui cookie (re-login must land on the gateway shell) and does not loop (guard -> error page, no second navigation)',async()=>{
+  const s=runShim();s.setStatus(401);
+  await s.win.fetch('https://p.test/_rs/api/x',{});await new Promise(r=>setImmediate(r));
+  assert.ok(!s.cookies.some(c=>/^oce_ui=;.*Max-Age=0/.test(c)));assert.equal(s.ls.getItem('oe_access_token'),null);
+  assert.equal(s.navs.length,1);assert.match(s.navs[0],/^\/login\?next=/);
+});
+test('workspace/switch answers 200 with the single workspace (no 404 in the console)',async()=>{
+  const r=await raw('/api/workspace/switch',{method:'POST',headers:{authorization:'Bearer tokA','content-type':'application/json'},body:'{"id":"x"}'});
+  assert.equal(r.status,200);const j=JSON.parse(r.body);assert.ok(j.ok);assert.ok(j._id);assert.equal(j.workspaces.length,1);assert.equal(j.workspaces[0]._id,j._id);
+});
+
+// ---- loop fix (2026-11-25): switch stub token, switch guard + loop breaker, tab title pin ----
+test('workspace switch stub answers session token and single workspace object',async()=>{
+  const brand=require('../modules/brand');const r=await brand.routes['/api/workspace/switch']({tok:'SESS-TOK',label:'رویال استار',WID:'x'});
+  assert.equal(r.token,'SESS-TOK');assert.equal(r.workspaces.length,1);assert.equal(r.workspaces[0]._id,r._id);assert.equal(r.workspaces[0].active,true);
+});
+function runShimDom(state){
+  const shimSrc=fs.readFileSync(path.join(__dirname,'..','shim','boot.js'),'utf8').replace('__OCE_LOGIN__','/login').replace('__HIDE_SEL__','.none');
+  const kids=state.kids,dcl=[],mos=[];
+  const mkStore=m=>({getItem:k=>m.has(k)?m.get(k):null,setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k)});
+  const tb={appendChild:e=>{kids.push(e);return e}};
+  const doc={body:{},head:{},get title(){return state.title},set title(v){state.title=v},get cookie(){return ''},set cookie(v){state.cookies.push(String(v))},
+    getElementById:id=>kids.find(k=>k.id===id)||null,querySelector:s=>(s==='md-toolbar'||s==='md-toolbar .md-toolbar-tools')?tb:null,
+    querySelectorAll:()=>[],createElement:()=>({attrs:{},style:{},setAttribute(k,v){this.attrs[k]=v},addEventListener(t,f){state.listeners[t]=f}}),
+    addEventListener:(t,f)=>{if(t==='DOMContentLoaded')dcl.push(f)}};
+  const loc={origin:'https://p.test',pathname:'/',search:'',stop(){},assign(u){state.assigned.push(u)},replace(u){state.assigned.push(u)},
+    get hash(){return state.hash},set hash(v){state.hashSets.push(v);state.hash=v}};
+  const sandbox={location:loc,localStorage:mkStore(state.ls),sessionStorage:mkStore(state.ss),document:doc,
+    XMLHttpRequest:Object.assign(function(){},{prototype:{open(){},send(){},setRequestHeader(){},addEventListener(){}}}),window:{addEventListener(){},stop(){}},NodeFilter:{SHOW_TEXT:4},console,setTimeout:()=>0,clearTimeout(){},
+    MutationObserver:function(cb){mos.push(cb);this.observe=()=>{}}};
+  sandbox.window.document=doc;sandbox.window.location=loc;
+  vm.runInContext(shimSrc,vm.createContext(sandbox));
+  dcl.forEach(f=>f());
+  return {mos};
+}
+function domState(hash){return {kids:[],cookies:[],listeners:{},assigned:[],hash:hash||'#/ws/home',hashSets:[],title:'Mizito',ls:new Map([['oe_access_token','TOK']]),ss:new Map()}}
+test('shim tab title pinned to رویال استار on mutation',()=>{
+  const st=domState();const run=runShimDom(st);assert.equal(st.title,'رویال استار');
+  st.title='OCE dashboard';run.mos.forEach(cb=>cb([]));assert.equal(st.title,'رویال استار');
+});
+test('shim switch guard: switch hash replaced with Home; breaker stops after 3 redirects in 10 s',()=>{
+  const st=domState('#/ws/choose');
+  for(let i=0;i<5;i++){st.hash='#/ws/choose';runShimDom(st)}
+  assert.equal(st.hashSets.filter(h=>h==='#/ws/home').length,3);
+  assert.equal(st.hash,'#/ws/choose');
+});
+
+test('project dialog: getDialogs enriches members from OCE project members (both users, owner, title, is_project_group)',async()=>{
+  const {routes}=require('../modules/chat.js');const {hex}=require('../lib/oce');
+  const PID='22222222-2222-2222-2222-222222222222',RID='33333333-3333-3333-3333-333333333333',A=TOK.tokA.id,B=TOK.tokB.id;
+  const c={oce:{token:'tokProjDlg',get:async p=>{
+    if(p==='/team-chat/rooms/')return [{id:RID,kind:'project',name:'کنترل پروژه',member_ids:[A],project_id:PID}];
+    if(p==='/team-chat/colleagues/')return [];
+    if(p==='/projects/'+PID+'/members/')return [{user_id:A,role:'owner'},{user_id:B,role:'member'}];
+    throw new Error('unexpected '+p)},pages:async()=>[{id:PID,name:'x',metadata:{mizito_group:'گروه الف'}}]},me:{id:A,hexId:hex(A),name:'A One'},iso:x=>x||'',J:x=>x};
+  const out=await routes['/api/chat/getDialogs'](c);
+  const d=out.dialogs.find(x=>x._id===hex(RID));
+  assert.ok(d,'project dialog listed');
+  assert.equal(d.is_project_group,true);assert.equal(d.title,'کنترل پروژه');
+  assert.equal(d.labels.length,1);assert.equal(typeof d.labels[0],'string');
+  assert.deepEqual([...d.members].sort(),[hex(A),hex(B)].sort());
+  assert.equal(d.owner,hex(A));assert.deepEqual(d.group_admins,[hex(A)]);
+});
+
+test('project dialog: getChatView enriches members from OCE project members',async()=>{
+  const {routes}=require('../modules/chat.js');const {hex}=require('../lib/oce');
+  const PID='22222222-2222-2222-2222-222222222222',RID='33333333-3333-3333-3333-333333333333',A=TOK.tokA.id,B=TOK.tokB.id;
+  const c={oce:{token:'tokProjDlg',get:async p=>{
+    if(p==='/team-chat/rooms/')return [{id:RID,kind:'project',name:'کنترل پروژه',member_ids:[A],project_id:PID}];
+    if(p==='/team-chat/colleagues/')return [];
+    if(p==='/projects/'+PID+'/members/')return [{user_id:A,role:'owner'},{user_id:B,role:'member'}];
+    if(p.startsWith('/team-chat/rooms/'))return [];
+    throw new Error('unexpected '+p)},pages:async()=>[{id:PID,name:'x',metadata:{mizito_group:'گروه الف'}}]},me:{id:A,hexId:hex(A),name:'A One'},b:{dialog:hex(RID)},iso:x=>x||'',J:x=>x};
+  const d=await routes['/api/chat/getChatView'](c);
+  assert.equal(d._id,hex(RID));assert.equal(d.is_project_group,true);
+  assert.deepEqual([...d.members].sort(),[hex(A),hex(B)].sort());
+});
+
+test('cdn download: rs_dl cookie authenticates GET /cdn/ only, never other methods or paths',()=>{
+  const {tokenOf}=require('../lib/ctx');
+  const mk=(method,url,h)=>({method,url,headers:h});
+  assert.equal(tokenOf(mk('GET','/_rs/cdn/dl/dl-aa',{cookie:'x=1; rs_dl=tokA'})),'tokA');
+  assert.equal(tokenOf(mk('POST','/_rs/cdn/dl/dl-aa',{cookie:'rs_dl=tokA'})),null);
+  assert.equal(tokenOf(mk('GET','/_rs/api/workspace/userId',{cookie:'rs_dl=tokA'})),null);
+  assert.equal(tokenOf(mk('GET','/_rs/cdn/x',{authorization:'Bearer tokB',cookie:'rs_dl=tokA'})),'tokB');
 });

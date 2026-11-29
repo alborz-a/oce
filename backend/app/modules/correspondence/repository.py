@@ -104,6 +104,7 @@ class CorrespondenceRepository:
         scoped to a single project so the read stays small.
         """
         stmt = select(Correspondence.reference_number).where(Correspondence.project_id == project_id)
+        stmt = stmt.execution_options(include_imported_letters=True)
         numbers = (await self.session.execute(stmt)).scalars().all()
 
         max_num = 0

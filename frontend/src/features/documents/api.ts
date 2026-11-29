@@ -376,6 +376,37 @@ export async function uploadDocument(
   return res.json();
 }
 
+export async function uploadRoomFile(
+  roomId: string,
+  file: File,
+  category: string = 'other',
+): Promise<DocumentItem> {
+  if (!roomId) throw new Error('roomId is required');
+  const formData = new FormData();
+  formData.append('file', file);
+  const token = useAuthStore.getState().accessToken;
+  const res = await fetch(
+    `/api/v1/team-chat/rooms/${roomId}/files/?category=${encodeURIComponent(category)}`,
+    {
+      method: 'POST',
+      headers: {
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        'X-DDC-Client': 'OE/1.0',
+      },
+      body: formData,
+    },
+  );
+  if (!res.ok) {
+    let detail = 'Upload failed';
+    try {
+      const body = await res.json();
+      if (body?.detail) detail = body.detail;
+    } catch { /* ignore */ }
+    throw new Error(detail);
+  }
+  return res.json();
+}
+
 export async function deleteDocument(id: string): Promise<void> {
   return apiDelete(`/v1/documents/${id}`);
 }

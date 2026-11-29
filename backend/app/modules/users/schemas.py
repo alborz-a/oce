@@ -322,6 +322,12 @@ class UserUpdate(BaseModel):
         return v
 
 
+class UserJobTitleUpdate(BaseModel):
+    """Manager-level update of the organisational position only."""
+
+    job_title: str = Field(default="", max_length=255)
+
+
 class UserAdminUpdate(BaseModel):
     """Admin-level user update (role, active status)."""
 

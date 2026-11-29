@@ -86,6 +86,8 @@ export interface StreamItem {
   rawPhotos?: ProjectPhotoItem[];
   /** Photo ids from `document_ids` not in the loaded lists; loaded one by one by id in the card. */
   pendingPhotoIds?: string[];
+  /** Ids of consecutive same-sender photo messages folded into this item (so replies still resolve). */
+  mergedIds?: string[];
   rawDocument?: ProjectDocumentItem;
   /** Unresolved `[فایل: name]` tags from chat text, rendered as file chips. */
   rawFiles?: RawFileChip[];

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { apiGet } from '@/shared/lib/api';
+import { formatNumber } from '@/shared/lib/formatters';
+import { useAuthStore } from '@/stores/useAuthStore';
 import { MzIcon } from './MzIcon';
 
 type PhotoUrlKind = 'thumb' | 'file';
@@ -62,8 +64,50 @@ export function getPhotoUrl(photoId: string, kind: PhotoUrlKind): Promise<string
   return pending;
 }
 
+const SAFE_RASTER = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+
+export interface RoomFile {
+  url: string;
+  mime: string;
+  name: string;
+}
+
+/**
+ * Chat file of a DM/group room: not a project photo, so it is read through the room-authorised
+ * route (readable only by members of a room whose message links it). Returns a blob URL.
+ */
+export async function fetchRoomFile(docId: string): Promise<RoomFile | null> {
+  try {
+    const token = useAuthStore.getState().accessToken;
+    const res = await fetch(`/api/v1/team-chat/files/${encodeURIComponent(docId)}/`, {
+      headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), 'X-DDC-Client': 'OE/1.0' },
+    });
+    if (!res.ok) return null;
+    const cd = res.headers.get('content-disposition') ?? '';
+    const star = /filename\*=UTF-8''([^;]+)/i.exec(cd);
+    const plain = /filename="?([^";]+)"?/i.exec(cd);
+    let name = 'فایل';
+    try {
+      name = star?.[1] ? decodeURIComponent(star[1]) : (plain?.[1] ?? name);
+    } catch { /* keep default */ }
+    const raw = await res.blob();
+    // Pin the blob type: only fixed raster types are previewable; SVG/HTML/anything else is download-only.
+    const declared = (raw.type || res.headers.get('content-type') || '').split(';')[0]?.trim().toLowerCase() ?? '';
+    const mime = SAFE_RASTER.includes(declared) ? declared : 'application/octet-stream';
+    return { url: URL.createObjectURL(new Blob([raw], { type: mime })), mime, name };
+  } catch {
+    return null;
+  }
+}
+
 export interface PendingPhotoTileProps {
   photoId: string;
+  /** Square tile that fills a grid cell instead of the fixed 260x195 box. */
+  grid?: boolean;
+  /** «+N» cover when this is the last visible tile of a longer set. */
+  extra?: number;
+  /** Open the full-size url (blob or presigned) in the lightbox instead of a new tab. */
+  onOpen?: (url: string) => void;
 }
 
 /**
@@ -71,11 +115,12 @@ export interface PendingPhotoTileProps {
  * by id when it scrolls into view. Shows a skeleton while loading and
  * «تصویر در دسترس نیست» on failure, never a blank bubble.
  */
-export function PendingPhotoTile({ photoId }: PendingPhotoTileProps) {
+export function PendingPhotoTile({ photoId, grid, extra, onOpen }: PendingPhotoTileProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
   const [src, setSrc] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  const [roomFile, setRoomFile] = useState<RoomFile | null>(null);
 
   useEffect(() => {
     const el = ref.current;
@@ -102,8 +147,15 @@ export function PendingPhotoTile({ photoId }: PendingPhotoTileProps) {
     let cancelled = false;
     void getPhotoUrl(photoId, 'thumb').then((url) => {
       if (cancelled) return;
-      if (url) setSrc(url);
-      else setFailed(true);
+      if (url) {
+        setSrc(url);
+        return;
+      }
+      void fetchRoomFile(photoId).then((f) => {
+        if (cancelled) return;
+        if (f) setRoomFile(f);
+        else setFailed(true);
+      });
     });
     return () => {
       cancelled = true;
@@ -112,18 +164,41 @@ export function PendingPhotoTile({ photoId }: PendingPhotoTileProps) {
 
   const openFull = () => {
     void getPhotoUrl(photoId, 'file').then((url) => {
-      if (url) window.open(url, '_blank', 'noopener,noreferrer');
+      if (!url) return;
+      if (onOpen) onOpen(url);
+      else window.open(url, '_blank', 'noopener,noreferrer');
     });
   };
 
   return (
     <div
       ref={ref}
-      className="im-entity-photo relative flex items-center justify-center bg-[#f2f4f7]"
+      className={`im-entity-photo relative flex items-center justify-center bg-[#f2f4f7] ${
+        grid ? '!aspect-square !h-auto !w-full' : ''
+      }`}
       data-testid={`pending-photo-${photoId}`}
       onClick={src ? openFull : undefined}
     >
-      {failed ? (
+      {roomFile ? (
+        roomFile.mime.startsWith('image/') ? (
+          <img
+            src={roomFile.url}
+            alt={roomFile.name}
+            onClick={() =>
+              onOpen ? onOpen(roomFile.url) : window.open(roomFile.url, '_blank', 'noopener,noreferrer')
+            }
+          />
+        ) : (
+          <a
+            href={roomFile.url}
+            download={roomFile.name}
+            className="flex h-full w-full items-center justify-center gap-2 px-2 text-[12px] text-[#3078ab]"
+          >
+            <MzIcon name="description" size={22} />
+            <span className="truncate">{roomFile.name}</span>
+          </a>
+        )
+      ) : failed ? (
         <div className="flex h-full w-full flex-col items-center justify-center gap-1 text-[11px] text-[#909090]">
           <MzIcon name="image" size={22} />
           <span>تصویر در دسترس نیست</span>
@@ -140,6 +215,11 @@ export function PendingPhotoTile({ photoId }: PendingPhotoTileProps) {
           <MzIcon name="image" size={24} />
         </div>
       )}
+      {extra ? (
+        <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/50 text-base font-bold text-white">
+          +{formatNumber(extra)}
+        </span>
+      ) : null}
     </div>
   );
 }

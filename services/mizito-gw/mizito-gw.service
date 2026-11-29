@@ -16,6 +16,8 @@ ProtectSystem=full
 ProtectHome=true
 PrivateTmp=true
 MemoryMax=768M
+# letter attachment original names (lib/att-names.js)
+StateDirectory=mizito-gw
 
 
 [Install]

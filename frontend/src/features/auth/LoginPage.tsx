@@ -30,7 +30,11 @@ import {
 import { safeNextPath } from './nextPath';
 import { isRestrictedRouteAllowed } from '@/app/restrictedRoutes';
 import { resolvePostLoginLanding } from '@/features/projects/workspace/resolveLandingProjectRoute';
-import { setGatewayUiCookie } from '@/shared/lib/gatewayUiCookie';
+import { beginGatewayHandoff, setGatewayUiCookie } from '@/shared/lib/gatewayUiCookie';
+
+// Login that ends in the gateway (full page load to `/`), not in an in-app deep link.
+const leavesForGateway = (n: string | null | undefined): boolean =>
+  !n || n.startsWith('/#/ws') || n === '/' || n === '/dashboard' || n === '/onboarding';
 import { SUPPORTED_LANGUAGES } from '@/app/i18n';
 import { sortLanguagesByName } from '@/shared/lib/languageOrder';
 import { useThemeStore } from '@/stores/useThemeStore';
@@ -182,6 +186,22 @@ export function LoginPage() {
     };
   }, []);
 
+  // The gateway bundle (a_.js, ~2.5 MB compressed) is the slow part of the first load after login:
+  // fetch it into the HTTP cache while the user types, so the full page load to `/` finds it cached.
+  useEffect(() => {
+    fetch('/_rs/index.html', { credentials: 'omit' })
+      .then((r) => r.text())
+      .then((h) => {
+        for (const m of h.matchAll(/(?:src|href)="((?:c_\.js|a_\.js|app\.css)\?[^"]+)"/g)) {
+          const l = document.createElement('link');
+          l.rel = 'prefetch';
+          l.href = `/_rs/${m[1]}`;
+          document.head.appendChild(l);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
   // Desktop auto-bootstrap. Runs once on mount. On ANY failure it silently
   // falls back to the normal login form (clears `bootstrapping`); it never
   // surfaces an error to the user because manual login is always a valid path.
@@ -297,6 +317,7 @@ export function LoginPage() {
       }
       const data = await res.json();
       saveRememberChoice(rememberMe);
+      if (leavesForGateway(nextPath)) beginGatewayHandoff(rememberMe);
       setTokens(data.access_token, data.refresh_token, rememberMe, email);
       await useAuthStore.getState().syncRoleFromServer();
       const isRestricted = useAuthStore.getState().restrictedMode;
@@ -363,6 +384,7 @@ export function LoginPage() {
         return;
       }
       const data = await res.json();
+      if (leavesForGateway(nextPath)) beginGatewayHandoff(false);
       setTokens(data.access_token, data.refresh_token, false, demoEmail);
       await useAuthStore.getState().syncRoleFromServer();
       const isRestricted = useAuthStore.getState().restrictedMode;
