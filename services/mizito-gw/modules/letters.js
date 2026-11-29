@@ -21,7 +21,7 @@ function row(c,l){const o=c.J(c.T.letter);o._id=o.msg_id=hex(l.id);o.from=l.send
 async function recipientUuids(c,hexIds){const me=c.me&&c.me.hexId;let pick=null,col=null;const out=[];
   for(let h of hexIds){h=String(h);
     if(me&&h===me){out.push(c.me.id);continue}
-    if(!pick){const r=await c.oce.get('/correspondence/recipients/?limit=50');pick=Array.isArray(r)?r:(r.items||[])}
+    if(!pick){const r=await c.oce.get('/correspondence/recipients/?limit=500');pick=Array.isArray(r)?r:(r.items||[])}
     let u=pick.find(x=>hex(x.id)===h);
     if(!u){if(!col){const r=await c.oce.get('/team-chat/colleagues/');col=Array.isArray(r)?r:(r.items||[])}u=col.find(x=>hex(x.id)===h)}
     if(!u)return null;out.push(u.id)}
@@ -74,7 +74,7 @@ const routes={
   try{
     if(b.reply_to||b.thread){const l=await letterUuid(c,b.reply_to||b.thread);if(!l)return fail('نامه پیدا نشد');
       const x=await c.oce.post('/correspondence/'+l.id+'/reply/',{body:b.content||''});return (files.length&&await attach(x.id))||{success:true}}
-    const ids=await recipientUuids(c,b.to);if(!ids)return fail('گیرنده مجاز نیست');
+    const ids=await recipientUuids(c,b.to);if(!ids)return fail('شما اجازهٔ ارسال نامه به این گیرنده را ندارید');
     const r=await c.oce.post('/correspondence/compose/',{subject:b.subject||'(بدون موضوع)',body:b.content||'',to_user_ids:ids});
     return (files.length&&await attach(r.id))||{success:true,_id:hex(r.id),thread:hex(r.thread_id)}
   }catch(e){return fail(deny(e)?'شما اجازهٔ ارسال نامه را ندارید':'ارسال نامه ناموفق بود')}},

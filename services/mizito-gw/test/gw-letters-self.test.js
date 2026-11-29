@@ -1,4 +1,4 @@
-// Offline: letters recipient lookup (own id, picker list capped at 50, colleague fallback) and the letter-send client patch.
+// Offline: letters recipient lookup (own id, picker list capped at 500, colleague fallback) and the letter-send client patch.
 const test=require('node:test');const assert=require('node:assert');
 const {hex}=require('../lib/oce');
 const {recipientUuids}=require('../modules/letters');
@@ -17,20 +17,20 @@ test('own hex resolves to own uuid without any oce call',async()=>{
 });
 
 test('hex only in colleague list (not in picker list) resolves',async()=>{
-  const c=fakeCtx({'/correspondence/recipients/?limit=50':[],'/team-chat/colleagues/':[{id:COL}]});
+  const c=fakeCtx({'/correspondence/recipients/?limit=500':[],'/team-chat/colleagues/':[{id:COL}]});
   assert.deepStrictEqual(await recipientUuids(c,[hex(COL)]),[COL]);
   assert.ok(c.calls.includes('/team-chat/colleagues/'));
 });
 
 test('unknown hex resolves to null',async()=>{
-  const c=fakeCtx({'/correspondence/recipients/?limit=50':[{id:PICK}],'/team-chat/colleagues/':[]});
+  const c=fakeCtx({'/correspondence/recipients/?limit=500':[{id:PICK}],'/team-chat/colleagues/':[]});
   assert.strictEqual(await recipientUuids(c,[hex(COL)]),null);
 });
 
-test('picker list is requested with limit=50',async()=>{
-  const c=fakeCtx({'/correspondence/recipients/?limit=50':[{id:PICK}]});
+test('picker list is requested with limit=500',async()=>{
+  const c=fakeCtx({'/correspondence/recipients/?limit=500':[{id:PICK}]});
   assert.deepStrictEqual(await recipientUuids(c,[hex(PICK)]),[PICK]);
-  assert.ok(c.calls.includes('/correspondence/recipients/?limit=50'));
+  assert.ok(c.calls.includes('/correspondence/recipients/?limit=500'));
   assert.ok(!c.calls.includes('/team-chat/colleagues/'));
 });
 

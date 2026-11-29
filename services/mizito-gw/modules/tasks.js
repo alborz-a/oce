@@ -5,7 +5,7 @@ const {filterSynthetic}=require('../lib/synthetic');
 const mine=c=>memo(c.oce.token,'mine',10000,async()=>filterSynthetic(await c.oce.pages('/tasks/my-tasks/',500,5000)),300000);
 function row(c,k){const o=c.J(c.T.task);o._id=hex(k.id);o.access_token=hex(k.id);o.title=k.title;o.notes=k.description||'';o.owner=k.created_by?hex(k.created_by):c.me.hexId;o.assignee=[k.responsible_id?hex(k.responsible_id):null];o.assignee_last=[];o.responsible=null;
   o.progress=Math.round((k.checklist_progress||0)*100)/100;o.created_at=c.iso(k.created_at);o.modified_at=c.iso(k.updated_at);o.completed_by=[];o.completed_at=k.status==='completed'?c.iso(k.updated_at):null;
-  o.project=hex(k.project_id);o.labels=[];o.attachments=[];o.has_attachments=false;o.deleted=false;o.completed=k.status==='completed';o.last_comment=null;o.has_comments=false;o.has_comments_with_deleted=false;o.dialog=null;o.dialog_message=null;o.checklist=(k.checklist||[]).map((x,i)=>({_id:String(x.id||'c'+i),title:x.text,checked:!!x.completed,checked_at:null,checked_by:null}));o.checklist_can=c.me.role==='admin'||c.isManager||(!!k.created_by&&hex(k.created_by)===c.me.hexId);
+  o.project=hex(k.project_id);o.labels=(k.metadata&&Array.isArray(k.metadata.mizito_labels))?k.metadata.mizito_labels.map(String):[];o.attachments=[];o.has_attachments=false;o.deleted=false;o.completed=k.status==='completed';o.last_comment=null;o.has_comments=false;o.has_comments_with_deleted=false;o.dialog=null;o.dialog_message=null;o.checklist=(k.checklist||[]).map((x,i)=>({_id:String(x.id||'c'+i),title:x.text,checked:!!x.completed,checked_at:null,checked_by:null}));o.checklist_can=c.me.role==='admin'||c.isManager||(!!k.created_by&&hex(k.created_by)===c.me.hexId);
   if(k.due_date){o.alarm_at=new Date(k.due_date+'T08:00:00Z').toISOString();o.sort_date=o.alarm_at;o.deadline=o.alarm_at;o.has_deadline=true;o.deadline_used=true}else{o.alarm_at=null;o.sort_date=null}return o}
 const pers=d=>new Intl.DateTimeFormat('en-u-ca-persian-nu-latn',{year:'numeric',month:'numeric'}).formatToParts(d).reduce((a,x)=>(a[x.type]=+x.value,a),{});
 const OD=require('../lib/owner-dash');
@@ -41,6 +41,8 @@ const routes={
 // ---- writes (OCE enforces project access and permissions; errors come back as {error} like Mizito) ----
 const fail=m=>({error:m});
 const deny=e=>/ 40[13]$/.test(e.message);
+// OCE answers 404 for a task of a project the caller is not in, even when the task is in their own list; ids were resolved above, so 404 here means non-member
+const msgOf=(e,denyText,failText)=>fail(/ 404$/.test(e.message)?'شما عضو پروژهٔ این وظیفه نیستید. از مدیر پروژه بخواهید شما را به پروژه اضافه کند.':deny(e)?denyText:failText);
 const full=id=>String(id).replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/,'$1-$2-$3-$4-$5');
 async function projectUuid(c,h){const a=await require('./projects').listRaw(c);const p=a.find(x=>hex(x.id)===String(h));return p?p.id:null}
 // own list first; else any task of the caller's visible projects (tasks of others: dashboard follow-up lists, creator view). OCE still enforces who may write.
@@ -64,12 +66,12 @@ const writes={
  '/api/tasks/save':async c=>{try{const id=await taskUuid(c,c.b.token||c.b.task_id);if(!id)return fail('وظیفه پیدا نشد');
    const body={};if(c.b.title!=null)body.title=String(c.b.title).trim()||undefined;if(c.b.notes!=null)body.description=c.b.notes;
    if('deadline' in c.b)body.due_date=dueOf(c.b.deadline);if(c.b.assignee)body.responsible_id=await responsibleOf(c,c.b);
-   await c.oce.call('PATCH','/tasks/'+id,body);return await oneRow(c,id)}catch(e){if(/oce 401/.test(e.message))throw e;console.log('ERR tasks.save',e.message);return fail(deny(e)?'اجازهٔ ویرایش این وظیفه را ندارید':'ذخیره وظیفه انجام نشد')}},
+   await c.oce.call('PATCH','/tasks/'+id,body);return await oneRow(c,id)}catch(e){if(/oce 401/.test(e.message))throw e;console.log('ERR tasks.save',e.message);return msgOf(e,'اجازهٔ ویرایش این وظیفه را ندارید','ذخیره وظیفه انجام نشد')}},
  '/api/tasks/setCompleted':async c=>{try{const id=await taskUuid(c,c.b.token);if(!id)return fail('وظیفه پیدا نشد');
    if(c.b.completed)await c.oce.post('/tasks/'+id+'/complete/',{});else await c.oce.call('PATCH','/tasks/'+id,{status:'open'});
-   return await oneRow(c,id)}catch(e){if(/oce 401/.test(e.message))throw e;console.log('ERR tasks.setCompleted',e.message);return fail(deny(e)?'اجازهٔ تغییر وضعیت این وظیفه را ندارید':'تغییر وضعیت وظیفه انجام نشد')}},
+   return await oneRow(c,id)}catch(e){if(/oce 401/.test(e.message))throw e;console.log('ERR tasks.setCompleted',e.message);return msgOf(e,'اجازهٔ تغییر وضعیت این وظیفه را ندارید','تغییر وضعیت وظیفه انجام نشد')}},
  '/api/tasks/setChecklistCheckedValue':async c=>{try{const id=await taskUuid(c,c.b.token);if(!id)return fail('وظیفه پیدا نشد');const k=await c.oce.get('/tasks/'+id),l=(k.checklist||[]).map((x,i)=>({id:x.id||null,text:x.text,completed:!!x.completed,_k:String(x.id||'c'+i)})),it=l.find(x=>x._k===String(c.b.checklistId));if(!it)return fail('مورد چک لیست پیدا نشد');it.completed=!!c.b.checked;
-   await c.oce.call('PATCH','/tasks/'+id,{checklist:l.map(({_k,...x})=>x)});return {}}catch(e){if(/oce 401/.test(e.message))throw e;console.log('ERR tasks.checklist',e.message);return fail(deny(e)?'شما مجاز به تغییر چک لیست نمی‌باشید':'تغییر چک لیست انجام نشد')}},
+   await c.oce.call('PATCH','/tasks/'+id,{checklist:l.map(({_k,...x})=>x)});return {}}catch(e){if(/oce 401/.test(e.message))throw e;console.log('ERR tasks.checklist',e.message);return msgOf(e,'شما مجاز به تغییر چک لیست نمی‌باشید','تغییر چک لیست انجام نشد')}},
  '/api/tasks/get':async c=>{const id=await taskUuid(c,c.b.token||c.b.taskId);if(!id)return {no_access_deleted:true};const o=await oneRow(c,id);
    const l=await c.oce.get('/collaboration/comments/?entity_type=task&entity_id='+id);o.has_comments=o.has_comments_with_deleted=((l.items||[]).length>0);return o},
  '/api/tasks/getComments':async c=>{const id=await taskUuid(c,c.b.token);if(!id)return [];

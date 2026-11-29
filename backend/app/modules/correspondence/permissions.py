@@ -11,6 +11,7 @@ def register_correspondence_permissions() -> None:
         "correspondence",
         {
             "correspondence.create": Role.EDITOR,
+            "correspondence.send": Role.VIEWER,
             "correspondence.read": Role.VIEWER,
             "correspondence.update": Role.EDITOR,
             "correspondence.delete": Role.MANAGER,
