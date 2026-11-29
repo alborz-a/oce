@@ -95,4 +95,5 @@ routes['/api/inbox/expandInboxRow']=async c=>{const t=await threadObj(c,c.b.thre
 routes['/api/inbox/deleteMessage']=async()=>({ok:false,error:true,errorMessage:'حذف نامه هنوز پشتیبانی نمی‌شود'});
 routes['/api/inbox/getMessageDialogs']=async()=>[];
 routes['/api/inbox/changeMessageDialogs']=async()=>fail('اتصال نامه به گفتگو هنوز پشتیبانی نمی‌شود');
+routes['/api/notes/setLabels']=async()=>fail('برچسب‌گذاری یادداشت هنوز پشتیبانی نمی‌شود');
 module.exports={routes,colorOf};
