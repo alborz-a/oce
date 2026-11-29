@@ -9,11 +9,14 @@ const GENERAL=process.env.MIZITO_GENERAL_PROJECT_ID||'d4665ee3-30a7-427c-9e43-e0
 const BOXES=['inbox','outbox','archived'];
 const PALETTE=['blue','green','purple','red','grey','light-blue','red-dark'];
 const DATA=process.env.GW_DATA_DIR||'/opt/mizito-gw/data/label-colors.json';
-const rd=f=>{try{return JSON.parse(fs.readFileSync(f,'utf8'))}catch(e){return {}}};
-const COLORS=Object.assign({},rd(path.join(__dirname,'../shapes/label-colors.json')),rd(DATA));
-const colorOf=n=>COLORS[n]||PALETTE[[...n].reduce((a,ch)=>a+ch.charCodeAt(0),0)%PALETTE.length];
-const setColor=(n,col)=>{if(!col)return;COLORS[n]=col;try{fs.writeFileSync(DATA,JSON.stringify(Object.assign(rd(DATA),{[n]:col})))}catch(e){console.log('WARN label colour not persisted',e.code||e.message)}};
-const obj=l=>({_id:hex(l.id),title:l.name,color:colorOf(l.name),type:'inbox',deleted:false});
+const rd=f=>{try{const o=JSON.parse(fs.readFileSync(f,'utf8'));return o&&typeof o==='object'&&!Array.isArray(o)?o:{}}catch(e){return {}}};
+// colours: imported defaults by name (Arash's labels) + UI-made ones keyed per owner, so one user never recolours another's labels
+const DEF=Object.assign(Object.create(null),rd(path.join(__dirname,'../shapes/label-colors.json')));
+const USER=Object.assign(Object.create(null),rd(DATA));
+const key=(c,n)=>(c.me&&c.me.id)+'\u0000'+n;
+const colorOf=(n,c)=>(c&&USER[key(c,n)])||DEF[n]||PALETTE[[...n].reduce((a,ch)=>a+ch.charCodeAt(0),0)%PALETTE.length];
+const setColor=(c,n,col)=>{if(typeof col!=='string'||!PALETTE.includes(col))return;USER[key(c,n)]=col;try{fs.writeFileSync(DATA,JSON.stringify(USER))}catch(e){console.log('WARN label colour not persisted',e.code||e.message)}};
+const obj=(l,c)=>({_id:hex(l.id),title:l.name,color:colorOf(l.name,c),type:'inbox',deleted:false});
 const fail=m=>({success:false,msg:m});
 const NOPE='این عملیات روی برچسب هنوز پشتیبانی نمی‌شود';
 
@@ -37,13 +40,13 @@ async function decorate(c,rows){if(!Array.isArray(rows)||!rows.length)return row
 const routes={};
 const getAllBase=P.routes['/api/labels/getAll'];
 routes['/api/labels/getAll']=async c=>{if(c.b.type!=='inbox')return getAllBase?getAllBase(c):{labels:[],label_status:[]};
-  const a=await labelList(c);return {labels:a.map(obj),label_status:a.map((l,i)=>({label_id:hex(l.id),order:a.length-i}))}};
+  const a=await labelList(c);return {labels:a.map(l=>obj(l,c)),label_status:a.map((l,i)=>({label_id:hex(l.id),order:a.length-i}))}};
 routes['/api/labels/sendUsage']=async()=>({success:true});
 routes['/api/labels/add']=async c=>{if(c.b.type!=='inbox')return fail(NOPE);const title=String(c.b.title||'').trim();if(!title)return fail('عنوان برچسب خالی است');
-  try{const l=await c.oce.post('/correspondence/labels/',{name:title});setColor(title,c.b.color);bust(c);return {success:true,label:obj(l)}}
+  try{const l=await c.oce.post('/correspondence/labels/',{name:title});setColor(c,title,c.b.color);bust(c);return {success:true,label:obj(l,c)}}
   catch(e){return fail(/ 409$/.test(e.message)?'برچسبی با این نام وجود دارد':'ایجاد برچسب ناموفق بود')}};
 routes['/api/labels/save']=async c=>{if(c.b.type!=='inbox')return fail(NOPE);const a=await labelList(c),l=a.find(x=>hex(x.id)===String(c.b.label_id));if(!l)return fail('برچسب پیدا نشد');
-  if(String(c.b.title||'').trim()!==l.name)return fail(NOPE+' (تغییر نام)');setColor(l.name,c.b.color);return {success:true}};
+  if(String(c.b.title||'').trim()!==l.name)return fail(NOPE+' (تغییر نام)');setColor(c,l.name,c.b.color);return {success:true}};
 routes['/api/labels/delete']=async()=>fail(NOPE+' (حذف)');
 
 // OCE letter uuids of a thread (hex thread id = OCE thread or Mizito thread); null when the caller cannot see it
@@ -52,7 +55,7 @@ async function threadLetters(c,h){h=String(h);let id=null;
   if(!id){const x=(await mzRows(c)).find(x=>hex(x.id)===h||hex((x.metadata||{}).thread)===h);if(x)id=x.id}
   if(!id)return null;const t=await c.oce.get('/correspondence/'+id+'/thread/');return (t.messages||[]).map(m=>m.id)}
 routes['/api/inbox/getMessageLabels']=async c=>{const m=await tmap(c);let ids=m.t[String(c.b.thread)]||m.l[String(c.b.thread)];
-  if(!ids)ids=(await mzThread(c,m))[String(c.b.thread)]||[];const a=await labelList(c);return a.filter(l=>ids.includes(hex(l.id))).map(obj)};
+  if(!ids)ids=(await mzThread(c,m))[String(c.b.thread)]||[];const a=await labelList(c);return a.filter(l=>ids.includes(hex(l.id))).map(l=>obj(l,c))};
 routes['/api/inbox/changeMessageLabels']=async c=>{const want=new Set((c.b.labels||[]).map(String)),all=await labelList(c);
   const letters=await threadLetters(c,c.b.thread);if(!letters)return fail('نامه پیدا نشد');
   const m=await tmap(c);const have=new Set(m.t[String(c.b.thread)]||m.l[String(c.b.thread)]||(await mzThread(c,m))[String(c.b.thread)]||[]);
