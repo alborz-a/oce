@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { apiGet } from '@/shared/lib/api';
+import { formatNumber } from '@/shared/lib/formatters';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { MzIcon } from './MzIcon';
 
@@ -216,7 +217,7 @@ export function PendingPhotoTile({ photoId, grid, extra, onOpen }: PendingPhotoT
       )}
       {extra ? (
         <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/50 text-base font-bold text-white">
-          +{extra.toLocaleString('fa-IR')}
+          +{formatNumber(extra)}
         </span>
       ) : null}
     </div>
