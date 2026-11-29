@@ -72,7 +72,7 @@ async def test_manager_sets_job_title_and_it_persists(client):
 
     async with async_session_factory() as session:
         stored = await session.get(User, uuid.UUID(target_id))
-    assert stored.metadata_["job_title"] == "سرپرست پروژه"
+    assert stored.metadata_["registration"]["job_title"] == "سرپرست پروژه"
 
 
 @pytest.mark.asyncio
