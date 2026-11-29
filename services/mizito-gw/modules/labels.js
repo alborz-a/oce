@@ -92,8 +92,8 @@ const arch=up=>async c=>{const ls=await threadLetters(c,c.b.thread);if(!ls||!ls.
 for(const [n,f] of [['archive',arch(true)],['unArchive',arch(false)]]){routes['/api/inbox/'+n]=f;routes['/api/inbox/'+n+'/sender']=f;routes['/api/inbox/'+n+'.sender']=f}
 routes['/api/inbox/seen']=async()=>({success:true});
 routes['/api/inbox/toggleBookmark']=async c=>{const u=c.me&&c.me.id,t=String(c.b.thread||'');if(!u||!t)return fail('نامه پیدا نشد');const a=new Set(BM[u]||[]);if(c.b.bookmarked)a.add(t);else for(const i of sameIds(await aliases(c),t))a.delete(i);BM[u]=[...a];bmSave();return {success:true}};
-routes['/api/inbox/getSeenDetails']=async c=>{const t=await threadObj(c,c.b.thread);if(!t)return [];const m=(t.messages||[]).find(x=>hex(x.id)===String(c.b.msgId))||(t.messages||[])[0]||{};
-  return (m.recipients||[]).map(p=>({user:hex(p.user_id),unread:false,_id:hex(p.user_id),seen_date:null}))};
+// shortcut: OCE thread API exposes no per-recipient read time, so answer nothing rather than "all read"; map it when the API does
+routes['/api/inbox/getSeenDetails']=async()=>[];
 routes['/api/inbox/expandInboxRow']=async c=>{const t=await threadObj(c,c.b.thread);if(!t)return [];const m=await tmap(c),ids=m.t[hex(t.thread_id)]||[];
   return (t.messages||[]).map(x=>{const o=c.J(c.T.letter);o._id=o.msg_id=hex(x.id);o.from=x.sender_user_id?hex(x.sender_user_id):'';o.subject=t.subject||'';o.raw_content=o.short_content='';o.send_date=c.iso(x.sent_at);o.count=1;
     o.thread=String(c.b.thread);o.labels=ids;o.dialogs=[];o.attachments_count=(x.attachments||[]).length;o.unread=false;delete o.secretariat;return o})};
