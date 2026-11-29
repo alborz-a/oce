@@ -248,7 +248,7 @@ export default defineConfig({
         icons: [
           { src: '/pwa/office-icon-v2-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
           { src: '/pwa/office-icon-v2-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
-          { src: '/pwa/office-icon-v2-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          { src: '/pwa/office-icon-v3-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
       },
       workbox: {
