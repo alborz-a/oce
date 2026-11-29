@@ -23,23 +23,28 @@ const NOPE='این عملیات روی برچسب هنوز پشتیبانی نم
 const labelList=c=>memo(c.oce.token,'lb:list',10000,async()=>{const r=await c.oce.get('/correspondence/labels/');return Array.isArray(r)?r:(r.items||[])});
 const mailbox=(c,box)=>memo(c.oce.token,'mb:'+box,10000,()=>c.oce.pages('/correspondence/mailbox/?box='+box,100,2000));
 const mzRows=c=>memo(c.oce.token,'mz:general',10000,async()=>{try{const a=await c.oce.pages('/correspondence/?project_id='+GENERAL,100,3000);return a.filter(x=>x&&x.metadata&&x.metadata.source==='mizito-export')}catch(e){return []}},900000);
-const bust=c=>{['lb:list','lb:map'].concat(BOXES.map(b=>'mb:'+b)).forEach(n=>drop(c.oce.token,n))};
+const bust=c=>{['lb:list','lb:map','bm:alias'].concat(BOXES.map(b=>'mb:'+b)).forEach(n=>drop(c.oce.token,n))};
 
 // bookmarks («نشان‌شده‌ها»): per user thread list in data/bookmarks.json (OCE has no store for them)
 const BMF=path.join(path.dirname(DATA),'bookmarks.json');
 const BM=Object.assign(Object.create(null),rd(BMF));
 const bmSet=c=>new Set(BM[c.me&&c.me.id]||[]);
 const bmSave=()=>{try{fs.writeFileSync(BMF,JSON.stringify(BM))}catch(e){console.log('WARN bookmarks not persisted',e.code||e.message)}};
+// one letter has several ids (mailbox thread, letter, Mizito thread of the duplicate export row): a bookmark on any of them counts
+function aliasGroups(sets){const g=new Map();for(const ids of sets){const s=new Set(ids.filter(Boolean).flatMap(i=>[...(g.get(i)||[i])]));for(const i of s)g.set(i,s)}return g}
+const sameIds=(g,i)=>[...(g.get(i)||[i])];
+const aliases=c=>memo(c.oce.token,'bm:alias',10000,async()=>{const th={},sets=[];for(const x of await mzRows(c)){const t=(x.metadata||{}).thread;if(t){th[hex(x.id)]=hex(t);sets.push([hex(x.id),hex(t)])}}
+  for(const box of BOXES)for(const r of await mailbox(c,box))sets.push([hex(r.thread_id),hex(r.id),th[hex(r.id)]]);return aliasGroups(sets)});
 // thread / letter hex id -> label hex ids, from the caller's mailbox rows (labels sit on every letter of a thread; the list shows the newest)
 async function tmap(c){return memo(c.oce.token,'lb:map',10000,async()=>{const t={},l={};
   for(const box of BOXES)for(const r of await mailbox(c,box)){const ids=(r.labels||[]).map(x=>hex(x.id));if(!ids.length)continue;t[hex(r.thread_id)]=ids;l[hex(r.id)]=ids}
   return {t,l}})}
 // Mizito-export rows carry the Mizito thread id: reach it through the mailbox row of the same letter id
 async function mzThread(c,m){const rows=await mzRows(c),out={};for(const x of rows){const ids=m.l[hex(x.id)];if(ids&&x.metadata&&x.metadata.thread)out[hex(x.metadata.thread)]=ids}return out}
-async function decorate(c,rows){if(!Array.isArray(rows)||!rows.length)return rows;const m=await tmap(c);const bm=bmSet(c);let mz=null;
+async function decorate(c,rows){if(!Array.isArray(rows)||!rows.length)return rows;const m=await tmap(c);const bm=bmSet(c),g=bm.size?await aliases(c):new Map();let mz=null;
   for(const r of rows){let ids=m.t[r.thread]||m.l[r._id];
     if(!ids&&Object.keys(m.l).length){mz=mz||await mzThread(c,m);ids=mz[r.thread]}
-    r.labels=ids||[];r.bookmarked=bm.has(r.thread)}
+    r.labels=ids||[];r.bookmarked=[r.thread,r._id].some(k=>sameIds(g,k).some(i=>bm.has(i)))}
   return rows}
 
 const routes={};
@@ -79,14 +84,14 @@ routes['/api/inbox/getInbox']=async c=>{const lid=String(c.b.label_id||''),bmOnl
   for(const box of BOXES)for(const r of await baseInbox(Object.assign({},c,{b:Object.assign({},c.b,{mode:box,label_id:undefined,bookmarked:undefined,search_str:undefined,offset:0})}))){const k=idT[r._id]||r.thread||r._id;if(!seen.has(k)){seen.add(k);rows.push(r)}}
   rows=(await decorate(c,rows)).filter(r=>(!lid||r.labels.includes(lid))&&(!bmOnly||r.bookmarked)).sort((a,b)=>String(b.send_date||'').localeCompare(String(a.send_date||'')));
   const off=Math.max(0,Number(c.b.offset)||0);return rows.slice(off,off+50)};
-routes['/api/inbox/getHistory']=async c=>{const o=await baseHist(c);if(o&&o._id){const m=await tmap(c);let ids=m.t[o._id]||m.l[o._id]||(await mzThread(c,m))[o._id];o.labels=ids||[];o.bookmarked=bmSet(c).has(o._id)}return o};
+routes['/api/inbox/getHistory']=async c=>{const o=await baseHist(c);if(o&&o._id){const m=await tmap(c);let ids=m.t[o._id]||m.l[o._id]||(await mzThread(c,m))[o._id];o.labels=ids||[];const bm=bmSet(c),g=bm.size?await aliases(c):new Map();o.bookmarked=sameIds(g,o._id).some(i=>bm.has(i))}return o};
 
 // inbox actions on OCE: archive/unarchive exist; reads are recorded when the thread is opened; bookmarks live in the gateway; delete and chat links have no OCE backing
 const arch=up=>async c=>{const ls=await threadLetters(c,c.b.thread);if(!ls||!ls.length)return fail('نامه پیدا نشد');
   try{await c.oce.post('/correspondence/'+ls[0]+(up?'/archive/':'/unarchive/'));bust(c);return {success:true}}catch(e){return fail('انجام نشد')}};
 for(const [n,f] of [['archive',arch(true)],['unArchive',arch(false)]]){routes['/api/inbox/'+n]=f;routes['/api/inbox/'+n+'/sender']=f;routes['/api/inbox/'+n+'.sender']=f}
 routes['/api/inbox/seen']=async()=>({success:true});
-routes['/api/inbox/toggleBookmark']=async c=>{const u=c.me&&c.me.id,t=String(c.b.thread||'');if(!u||!t)return fail('نامه پیدا نشد');const a=new Set(BM[u]||[]);c.b.bookmarked?a.add(t):a.delete(t);BM[u]=[...a];bmSave();return {success:true}};
+routes['/api/inbox/toggleBookmark']=async c=>{const u=c.me&&c.me.id,t=String(c.b.thread||'');if(!u||!t)return fail('نامه پیدا نشد');const a=new Set(BM[u]||[]);if(c.b.bookmarked)a.add(t);else for(const i of sameIds(await aliases(c),t))a.delete(i);BM[u]=[...a];bmSave();return {success:true}};
 routes['/api/inbox/getSeenDetails']=async c=>{const t=await threadObj(c,c.b.thread);if(!t)return [];const m=(t.messages||[]).find(x=>hex(x.id)===String(c.b.msgId))||(t.messages||[])[0]||{};
   return (m.recipients||[]).map(p=>({user:hex(p.user_id),unread:false,_id:hex(p.user_id),seen_date:null}))};
 routes['/api/inbox/expandInboxRow']=async c=>{const t=await threadObj(c,c.b.thread);if(!t)return [];const m=await tmap(c),ids=m.t[hex(t.thread_id)]||[];
@@ -96,4 +101,4 @@ routes['/api/inbox/deleteMessage']=async()=>({ok:false,error:true,errorMessage:'
 routes['/api/inbox/getMessageDialogs']=async()=>[];
 routes['/api/inbox/changeMessageDialogs']=async()=>fail('اتصال نامه به گفتگو هنوز پشتیبانی نمی‌شود');
 routes['/api/notes/setLabels']=async()=>fail('برچسب‌گذاری یادداشت هنوز پشتیبانی نمی‌شود');
-module.exports={routes,colorOf};
+module.exports={routes,colorOf,aliasGroups};
