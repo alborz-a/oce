@@ -1961,9 +1961,6 @@ def create_app() -> FastAPI:
     5. Mount system routes
     6. Discover & load modules (on startup)
     """
-    from app.core.image_shrink import install_upload_shrink
-
-    install_upload_shrink()  # every multipart image, on every route
     settings = get_settings()
     configure_logging(settings)
 

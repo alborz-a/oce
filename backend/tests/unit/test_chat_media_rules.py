@@ -77,26 +77,3 @@ def test_over_pixel_cap_keeps_original(monkeypatch):
     monkeypatch.setattr(image_shrink, "MAX_PIXELS", 100)
     data = _img("JPEG", (400, 300))
     assert shrink_image(data) == (data, None)
-
-
-def test_every_multipart_route_shrinks_and_keeps_name_and_exif_source():
-    from fastapi import FastAPI, File, UploadFile
-    from fastapi.testclient import TestClient
-
-    from app.core.image_shrink import install_upload_shrink
-
-    install_upload_shrink()
-    app = FastAPI()
-
-    @app.post("/u")
-    async def u(file: UploadFile = File(...)):
-        body = await file.read()
-        return {"n": file.filename, "len": len(body), "size": file.size, "orig": len(getattr(file, "original", b""))}
-
-    c = TestClient(app)
-    for fmt, name, mime in (("JPEG", "a.jpg", "image/jpeg"), ("PNG", "a.png", "image/png")):
-        data = _img(fmt, (3000, 2000))
-        r = c.post("/u", files={"file": (name, data, mime)}).json()
-        assert r["n"] == name and r["len"] == r["size"] < len(data) and r["orig"] == len(data)
-    r = c.post("/u", files={"file": ("a.txt", b"hello" * 100, "text/plain")}).json()
-    assert r == {"n": "a.txt", "len": 500, "size": 500, "orig": 0}

@@ -27,7 +27,6 @@ from datetime import UTC, datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.image_shrink import shrink_image
 from app.core.storage import get_storage_backend
 from app.modules.bcf import bcf_xml
 from app.modules.bcf.models import BCFComment, BCFTopic, BCFViewpoint
@@ -639,7 +638,6 @@ class BCFService:
             raw = base64.b64decode(payload, validate=True)
         except (binascii.Error, ValueError) as exc:
             raise BCFServiceError("snapshot_png_b64 is not valid base64") from exc
-        raw = shrink_image(raw, allow_png_to_jpeg=False)[0]
         # PNG magic number - reject anything that is not a PNG so a
         # malicious payload can't be smuggled through the snapshot field.
         if not raw.startswith(b"\x89PNG\r\n\x1a\n"):

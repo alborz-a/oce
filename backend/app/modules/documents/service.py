@@ -638,6 +638,7 @@ class DocumentService:
         file: UploadFile,
         category: str,
         user_id: str,
+        shrink_images: bool = False,
     ) -> Document:
         """Upload a file and create a document record.
 
@@ -752,7 +753,7 @@ class DocumentService:
         # would happily trust it.
         stored_mime = _mime_for_upload(detected_type, safe_name)
 
-        if stored_mime in ("image/jpeg", "image/png", "image/webp"):
+        if shrink_images and stored_mime in ("image/jpeg", "image/png", "image/webp"):
             safe_name, stored_mime, content = await _shrink_upload(safe_name, stored_mime, content)
 
         # Build storage path with UUID prefix to avoid collisions
@@ -1734,11 +1735,10 @@ class PhotoService:
         #    the map. The CALLER's explicit lat/lon stays authoritative - we
         #    only fill in coordinates that were left blank.
         ai_meta: dict[str, Any] = {}
-        exif_source = getattr(file, "original", content)  # pre-shrink bytes still carry the EXIF
         if gps_lat is None or gps_lon is None:
             from app.core.match_service.extractors.photo import extract_exif_gps
 
-            coords = extract_exif_gps(exif_source)
+            coords = extract_exif_gps(content)
             if coords is not None:
                 exif_lat, exif_lon = coords
                 if gps_lat is None:
@@ -1754,7 +1754,7 @@ class PhotoService:
         if taken_at is None:
             from app.core.match_service.extractors.photo import extract_exif_datetime
 
-            exif_dt = extract_exif_datetime(exif_source)
+            exif_dt = extract_exif_datetime(content)
             if exif_dt is not None:
                 taken_at = exif_dt
                 ai_meta["taken_at_source"] = "exif"
