@@ -9,3 +9,5 @@ test('checklist tick resolves another user task and PATCHes the toggled list',as
   assert.deepStrictEqual(r,{});assert.deepStrictEqual(calls[0][2].checklist.map(x=>x.completed),[false,true])});
 test('forbidden OCE write answers the Farsi checklist message',async()=>{const c=ctx('user',[],'u');c.oce.call=async()=>{throw new Error('oce 403')};
   const r=await routes['/api/tasks/setChecklistCheckedValue'](c);assert.match(r.error,/مجاز به تغییر چک لیست/)});
+test('OCE 404 on a visible task answers the non-member message',async()=>{const c=ctx('user',[],'u');c.oce.get=async()=>{throw new Error('oce GET /tasks/'+T+' 404')};
+  const r=await routes['/api/tasks/setChecklistCheckedValue'](c);assert.strictEqual(r.error,'شما عضو پروژهٔ این وظیفه نیستید. از مدیر پروژه بخواهید شما را به پروژه اضافه کند.')});
