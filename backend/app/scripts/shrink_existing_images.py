@@ -1,11 +1,12 @@
 """Shrink every stored image in place (bucket + local disk), keeping the original in the bucket first.
 
-``python -m app.scripts.shrink_existing_images [--apply] [--prefix P] [--limit N] [--workers 4] --ledger FILE``
+``python -m app.scripts.shrink_existing_images [--apply] [--prefix P] [--limit N] --ledger FILE --backup-dir DIR``
 
-Per object: read, sha256, shrink (same format, so same path and extension stay true); if smaller, copy the original to
-``orig-images-20261129/``, verify the copy's size, write the new bytes, verify, update the stored sizes. Resumable: the
-ledger lists finished keys, and an existing backup is never overwritten (it is the source on a retry). Any backup or
-write error stops the run. Without ``--apply`` nothing is written.
+Per object: read, sha256, shrink (same format, so same path and extension stay true); if smaller, save the original to
+``--backup-dir`` (outside the bucket) with a sha256 manifest line, verify it, write the new bytes, verify, update the
+stored sizes. Resumable: the ledger lists finished keys, and an existing backup is never overwritten (it is the source
+on a retry). Any backup or write error, or the free-space floor, stops the run. ``--restore KEY`` puts an original back.
+Without ``--apply`` nothing is written.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ import argparse
 import hashlib
 import json
 import os
+import shutil
 import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -28,7 +30,7 @@ from app.config import get_settings
 from app.core.image_shrink import shrink_image
 from app.modules.documents.object_store import IMPORTED_KEY_PREFIX, IMPORTED_LOCAL_PREFIX, S3_PATH_PREFIX
 
-BACKUP = "orig-images-20261129/"
+BACKUP = "orig-images-20261129/"  # excluded from listing (older runs)
 EXTS = (".jpg", ".jpeg", ".png", ".webp")
 LOCAL_ROOTS = ("/data/photos", "/data/uploads", "/data/projects")
 # thumbnails are regenerable derivatives; the mizito dir is the bucket mounted read-only (covered as bucket keys)
@@ -79,8 +81,9 @@ def db_paths(key: str) -> list[str]:
 
 
 class Run:
-    def __init__(self, apply: bool, ledger: Path) -> None:
+    def __init__(self, apply: bool, ledger: Path, backup_dir: Path, keep_free: int) -> None:
         self.apply, self.ledger = apply, ledger
+        self.backup_dir, self.keep_free = backup_dir, keep_free
         self.done: set[str] = set()
         if apply and ledger.exists():
             self.done = {json.loads(x)["key"] for x in ledger.read_text().splitlines() if x.strip()}
@@ -113,25 +116,62 @@ class Run:
                     args,
                 )
 
+    def save_original(self, key: str, data: bytes) -> None:
+        """Original goes to disk, outside the bucket, with its sha256 in the manifest, before anything is overwritten."""
+        dst = self.backup_dir / key
+        if not dst.exists():
+            self.backup_dir.mkdir(parents=True, exist_ok=True)
+            if shutil.disk_usage(self.backup_dir).free - len(data) < self.keep_free:
+                raise RuntimeError("backup disk reached the free-space floor")
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            tmp = dst.with_name(dst.name + ".part")
+            tmp.write_bytes(data)
+            os.replace(tmp, dst)
+        if sha(dst.read_bytes()) != sha(data):
+            raise RuntimeError(f"backup sha mismatch: {key}")
+        with lock, (self.backup_dir / "manifest.sha256").open("a") as fh:
+            fh.write(f"{sha(data)}  {key}\n")
+
+    def original(self, key: str) -> bytes | None:
+        f = self.backup_dir / key
+        return f.read_bytes() if f.exists() else None
+
+    def restore(self, key: str) -> None:
+        data = self.original(key)
+        if data is None:
+            raise RuntimeError(f"no backup for {key}")
+        if key.startswith("local/"):
+            path = key[len("local") :]
+            f = Path(path)
+            tmp = f.with_name(f.name + ".shrink.tmp")
+            tmp.write_bytes(data)
+            os.chmod(tmp, f.stat().st_mode)
+            os.replace(tmp, f)
+            self.set_size([path], len(data))
+        else:
+            meta = head(key)
+            s3.put_object(
+                Bucket=BUCKET, Key=key, Body=data,
+                ContentType=meta.get("ContentType") or "application/octet-stream", Metadata=meta.get("Metadata") or {},
+            )
+            self.set_size(db_paths(key), len(data))
+        print(f"restored {key} sha256={sha(data)}", flush=True)
+
     def bucket_object(self, key: str) -> None:
-        backup = BACKUP + key
-        had = head(backup)
-        data = get(backup if had else key)
+        saved = self.original(key)  # a crashed run left it: always shrink from the original
+        data = get(key) if saved is None else saved
         out, fmt = shrink_image(data, allow_png_to_jpeg=False)
         rec = {"key": key, "sha256_before": sha(data), "size_before": len(data)}
         if fmt is None:
-            if had and self.apply:  # earlier run saved the original, so the live object must equal it or the shrunk one
+            if saved is not None and self.apply:  # live object is the original or the shrunk one
                 self.set_size(db_paths(key), head(key)["ContentLength"])
             return self.record({**rec, "status": "kept"})
         rec.update(sha256_after=sha(out), size_after=len(out), status="changed")
         if self.apply:
             meta = head(key)
-            if not had:
-                if meta["ContentLength"] != len(data):
-                    raise RuntimeError(f"object changed while reading: {key}")
-                s3.copy_object(Bucket=BUCKET, Key=backup, CopySource={"Bucket": BUCKET, "Key": key})
-                if head(backup)["ContentLength"] != len(data):
-                    raise RuntimeError(f"backup size mismatch: {key}")
+            if saved is None and meta["ContentLength"] != len(data):
+                raise RuntimeError(f"object changed while reading: {key}")
+            self.save_original(key, data)
             s3.put_object(
                 Bucket=BUCKET, Key=key, Body=out,
                 ContentType=meta.get("ContentType") or "application/octet-stream", Metadata=meta.get("Metadata") or {},
@@ -143,20 +183,16 @@ class Run:
 
     def local_file(self, path: str) -> None:
         key = "local" + path
-        backup = BACKUP + key
         f = Path(path)
-        had = head(backup)
-        data = get(backup) if had else f.read_bytes()
+        saved = self.original(key)
+        data = f.read_bytes() if saved is None else saved
         out, fmt = shrink_image(data, allow_png_to_jpeg=False)
         rec = {"key": key, "sha256_before": sha(data), "size_before": len(data)}
         if fmt is None:
             return self.record({**rec, "status": "kept"})
         rec.update(sha256_after=sha(out), size_after=len(out), status="changed")
         if self.apply:
-            if not had:
-                s3.put_object(Bucket=BUCKET, Key=backup, Body=data)
-                if sha(get(backup)) != rec["sha256_before"]:
-                    raise RuntimeError(f"backup sha mismatch: {path}")
+            self.save_original(key, data)
             tmp = f.with_name(f.name + ".shrink.tmp")
             tmp.write_bytes(out)
             os.chmod(tmp, f.stat().st_mode)
@@ -190,8 +226,17 @@ def main() -> int:
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--ledger", type=Path, required=True)
+    ap.add_argument("--backup-dir", type=Path, required=True)
+    ap.add_argument("--keep-free-gb", type=float, default=8)
+    ap.add_argument("--no-bucket", action="store_true")
+    ap.add_argument("--skip", action="append", default=[], help="leave out keys containing this text")
+    ap.add_argument("--restore", action="append", help="ledger key to put back from the backup dir")
     a = ap.parse_args()
-    run = Run(a.apply, a.ledger)
+    run = Run(a.apply, a.ledger, a.backup_dir, int(a.keep_free_gb * 1e9))
+    if a.restore:
+        for key in a.restore:
+            run.restore(key)
+        return 0
     prefixes = a.prefix or [IMPORTED, APP_PREFIX + "projects/"]
 
     jobs: list = []
@@ -204,9 +249,10 @@ def main() -> int:
                     for n in files
                     if n.lower().endswith(EXTS) and "local" + os.path.join(d, n) not in run.done
                 ]
-    for prefix in prefixes:
+    for prefix in [] if a.no_bucket else prefixes:
         jobs += [(run.bucket_object, k) for k in bucket_keys(prefix) if k not in run.done]
         print(f"listed {prefix}: queue {len(jobs)}", flush=True)
+    jobs = [j for j in jobs if not any(x in j[1] for x in a.skip)]
     if a.limit:
         jobs = jobs[: a.limit]
     with ThreadPoolExecutor(a.workers) as pool:
