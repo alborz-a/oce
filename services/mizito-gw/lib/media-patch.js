@@ -9,15 +9,16 @@ const JS=[
   ['b.send=function(){if(!b.uploading&&','b.send=function(){if(!b.rsMissing()&&!b.uploading&&'],
   // several files: every message carries the caption (the rule is per message)
   ['const b=g.message,d=g.mention;var c=100;angular.forEach(a,function(a){var e={message:"",media:a,file_last_message:b,mention:d};','const rsCap=b||"",rsRest=g.message===rsCap?"":g.message,d=g.mention;var c=100;angular.forEach(a,function(a){var e={message:rsCap,media:a,file_last_message:rsRest,mention:d};'],
-  // new view URL, so a browser never pairs this script with a cached old uploader template
-  ['return"views/"+a+".html?v="+Config.App.cache_id','return"views/"+a+".html?rs=1&v="+Config.App.cache_id'],
-  ['function z(b){return h.invokeApi("chat.send",b).then(function(){','function z(b){return h.invokeApi("chat.send",b).then(function(r){if(r&&r.error)return h.showToast(r.msg),void a.$broadcast("chat_send_error",b._id);'],
 ];
 const HTML=[
   ['ng-show="previews.length === 1\n              && showCaption','ng-show="(previews.length === 1 || rsNeed)\n              && showCaption'],
   ['ng-attr-contenteditable="{{uploading ? \'false\' : \'true\'}}"></div>','ng-attr-contenteditable="{{uploading ? \'false\' : \'true\'}}"></div>\n            <div class="rs-caption-hint" ng-if="rsMissing()" style="color:#d32f2f;font-size:12px;padding-top:4px">'+HINT+'</div>'],
   ['ng-disabled="uploading || !previews.length">','ng-disabled="uploading || !previews.length || rsMissing()">'],
 ];
-function patch(s){if(typeof s!=='string')return s;const list=s.includes('class="modal-file-uploader"')?HTML:s.includes('b.showCaption=!!d')?JS:null;if(!list)return s;
-  if(list===HTML)s=s.replace(/\r\n/g,'\n');for(const [f,t] of list)s=s.split(f).join(t);return s}
-module.exports={patch,JS,HTML};
+// The templates live in the bundle's own $templateCache loop, not in views/*.html: rewrite them as they are put.
+const PUT=/e\.put\("views\/"\+k\+"\?v=([\w.\-]+)", h\)/;
+const html=h=>HTML.reduce((x,[f,t])=>x.split(f).join(t),String(h).replace(/\r\n/g,'\n'));
+function patch(s){if(typeof s!=='string'||!s.includes('b.showCaption=!!d'))return s;
+  for(const [f,t] of JS)s=s.split(f).join(t);
+  return s.replace(PUT,(m,v)=>'e.put("views/"+k+"?v='+v+'", '+JSON.stringify(HTML)+'.reduce(function(x,r){return x.split(r[0]).join(r[1])},String(h).replace(/\\r\\n/g,"\\n")))')}
+module.exports={patch,html,JS,HTML,PUT};
