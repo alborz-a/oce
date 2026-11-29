@@ -1,13 +1,26 @@
 name: build-image
 on:
   push:
-    branches: [iran/patches, 'ci/**']
+    branches: ['ci/**']
   workflow_dispatch:
 permissions:
   contents: read
   packages: write
 jobs:
+  # Public fork may only hold temporary ci/** branches pushed by ci-push.sh.
+  guard:
+    name: Ref guard (ci/** only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Fail on any ref that is not ci/**
+        run: |
+          case "$GITHUB_REF" in
+            refs/heads/ci/*) echo "ref ok: $GITHUB_REF" ;;
+            *) echo "::error::build-image runs only on ci/** branches (got $GITHUB_REF). Private code must not live on public branches."; exit 1 ;;
+          esac
   checks:
+    needs: [guard]
     if: github.repository == 'alborz-a/oce'
     name: Iran & Code Quality Checks
     runs-on: ubuntu-latest
@@ -86,7 +99,7 @@ jobs:
           cache-to: type=gha,mode=min
       # Production image (base + aioboto3). The server pulls this tag and never builds.
       - uses: docker/build-push-action@v6
-        if: github.ref == 'refs/heads/iran/patches'
+        if: startsWith(github.ref, 'refs/heads/ci/release-')
         with:
           context: deploy/docker
           file: deploy/docker/Dockerfile.s3
