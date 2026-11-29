@@ -39,6 +39,8 @@ _ALLOWED: tuple[tuple[frozenset[str] | None, re.Pattern[str]], ...] = (
     _rule(frozenset({"POST"}), rf"^users/{_ID}/reset-link/?$"),
     # other users' profile pictures (avatar image only; no user list, no edit)
     _rule(_R, rf"^users/{_ID}/avatar/?$"),
+    # organisational position of a member; RequirePermission("users.set_job_title") (manager) still gates it.
+    _rule(frozenset({"PATCH"}), rf"^users/{_ID}/job-title/?$"),
     # projects: read and update (list is membership-limited in the handler)
     _rule(_R, r"^projects/?$"),
     # dashboard cards: handler returns only projects the caller owns or is a member of

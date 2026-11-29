@@ -29,12 +29,7 @@ async def client():
 
 
 async def _force_set_role(email: str, role: str) -> None:
-    """Set role and the explicit restricted-mode opt-out.
-
-    Every non-admin is restricted by default (app/core/restricted_mode.py) and
-    ``users/{id}/job-title`` is not in its allowlist, so without the opt-out the
-    403 would come from the restricted gate, not from ``users.set_job_title``.
-    """
+    """Set the role; the user stays in default restricted mode, as on production."""
     from app.database import async_session_factory
     from app.modules.users.models import User
 
@@ -42,7 +37,7 @@ async def _force_set_role(email: str, role: str) -> None:
         await session.execute(
             update(User)
             .where(User.email == email.lower())
-            .values(role=role, is_active=True, metadata_={"restricted_project_mode": False})
+            .values(role=role, is_active=True, metadata_={})
         )
         await session.commit()
 
@@ -72,9 +67,12 @@ async def test_manager_sets_job_title_and_it_persists(client):
     resp = await client.patch(url, headers=manager_headers, json={"job_title": "سرپرست پروژه"})
     assert resp.status_code == 200, resp.text
 
-    got = await client.get(f"/api/v1/users/{target_id}", headers=manager_headers)
-    assert got.status_code == 200, got.text
-    assert "سرپرست پروژه" in got.text
+    from app.database import async_session_factory
+    from app.modules.users.models import User
+
+    async with async_session_factory() as session:
+        stored = await session.get(User, uuid.UUID(target_id))
+    assert stored.metadata_["job_title"] == "سرپرست پروژه"
 
 
 @pytest.mark.asyncio
