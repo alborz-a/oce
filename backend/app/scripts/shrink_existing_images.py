@@ -204,13 +204,18 @@ class Run:
         self.record(rec)
 
     def guard(self, fn, item: str) -> None:  # type: ignore[no-untyped-def]
-        if stop.is_set():
-            return
-        try:
-            fn(item)
-        except Exception as exc:  # noqa: BLE001 - first failure stops everything; the ledger makes a rerun safe
-            stop.set()
-            print(f"STOP {item}: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+        for attempt in range(1, 11):
+            if stop.is_set():
+                return
+            try:
+                return fn(item)
+            except Exception as exc:  # noqa: BLE001 - first real failure stops everything; the ledger makes a rerun safe
+                if "(429)" in str(exc) and attempt < 10:  # bucket rate limit: wait and retry this object
+                    stop.wait(30 * attempt)
+                    continue
+                stop.set()
+                print(f"STOP {item}: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+                return
 
 
 def bucket_keys(prefix: str):  # type: ignore[no-untyped-def]
