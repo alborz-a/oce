@@ -16,6 +16,11 @@ const routes={
  '/api/workspace/getPlans':k([]),
  // client: monitor customers list is an array (angular.forEach then a.customers = d)
  '/api/monitor/customers':R.guard('customers',[]),
+ // owner tools (تنظیمات اختصاصی مالک میزکار: اصلاح دسترسی پرونده مشتریان/پروژه‌ها/گروه‌های گفتگو). Gateway has no bulk-access model: lists answer empty arrays (was 404 = page stuck on spinner), every write is refused (403) so nothing pretends to save.
+ // shortcut: read-only empty lists, upgrade when OCE has a bulk membership API
+ '/api/fix/customer/getAll':k([]),'/api/fix/projects/getAll':k([]),'/api/fix/chatGroups/getAll':k([]),
+ '/api/fix/customer/getMembers':k([]),'/api/fix/projects/getMembers':k([]),'/api/fix/chatGroups/getMembers':k([]),'/api/fix/changeUser/history':k([]),
+ ...Object.fromEntries(['customer','projects','chatGroups'].map(x=>['/api/fix/'+x+'/grantAccess',async()=>{throw new Error('forbidden')}]).concat(['changeChatGroups','changeCustomers','changeTasks'].map(x=>['/api/fix/changeUser/'+x,async()=>{throw new Error('forbidden')}]))),
  '/api/dashboard/getAllWorkspacesUsers':async c=>{const OD=require('../lib/owner-dash');if(!OD.on(c))return [];const r=await require('./chat').routes['/api/workspace/getUsers'](c);const us=r.users.filter(u=>!u.deleted);const ws=OD.snap('dash-wsusers',null);
   if(!ws)return [{workspace_id:c.WID,users:us.map(u=>Object.assign({},u,{workspace_id:c.WID}))}];
   const nm=u=>((u.first_name||'')+' '+(u.last_name||'')).trim();

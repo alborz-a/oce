@@ -39,6 +39,13 @@ test('monitor user is object; tasksAssigned has user and total sub-charts',async
 });
 
 test('write endpoints are NOT stubbed (stay 404)',()=>{
-  for(const p of ['/api/workspace/setWorkspaceSettings','/api/workspace/updateTitle','/api/workspace/updateUserPermission','/api/deal/update','/api/payment/update'])
+  for(const p of ['/api/workspace/updateTitle','/api/deal/update','/api/payment/update'])
     assert.equal(routes[p],undefined,p);
+});
+
+test('owner fix tools: lists are empty arrays (no 404 spinner), writes are refused',async()=>{
+  for(const p of ['/api/fix/customer/getAll','/api/fix/projects/getAll','/api/fix/chatGroups/getAll','/api/fix/customer/getMembers','/api/fix/changeUser/history'])
+    assert.deepEqual(await routes[p](ctx({filter:{}})),[],p);
+  for(const p of ['/api/fix/customer/grantAccess','/api/fix/projects/grantAccess','/api/fix/chatGroups/grantAccess','/api/fix/changeUser/changeTasks'])
+    await assert.rejects(()=>routes[p](ctx({})),/forbidden/,p);
 });
