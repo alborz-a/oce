@@ -54,20 +54,65 @@ def shrink_image(data: bytes, *, allow_png_to_jpeg: bool = True) -> tuple[bytes,
 _MAGIC = (b"\xff\xd8\xff", b"\x89PNG\r\n", b"RIFF")
 
 
+_HEIC_BRANDS = (b"heic", b"heix", b"hevc", b"hevx", b"mif1", b"msf1", b"heim", b"heis")
+
+
+def heic_to_jpeg(data: bytes) -> bytes | None:
+    """HEIC to a shrunk JPEG, or ``None`` to keep the original (undecodable or too big)."""
+    try:
+        from PIL import Image, ImageOps
+        from pillow_heif import register_heif_opener
+
+        register_heif_opener()
+        with Image.open(BytesIO(data)) as img:
+            if img.width * img.height > MAX_PIXELS:
+                return None
+            icc = img.info.get("icc_profile")
+            img = ImageOps.exif_transpose(img)
+            img.thumbnail((MAX_SIDE, MAX_SIDE), Image.Resampling.LANCZOS)
+            out = BytesIO()
+            img.convert("RGB").save(out, "JPEG", quality=QUALITY, optimize=True, icc_profile=icc)
+            return out.getvalue()
+    except Exception:  # noqa: BLE001 - never block an upload over an optimisation
+        logger.warning("Could not convert HEIC image; storing it unchanged")
+        return None
+
+
+async def _heic_part(part) -> None:  # type: ignore[no-untyped-def]
+    """Replace one HEIC part with JPEG, renaming it so name, mime and bytes agree."""
+    from starlette.datastructures import Headers
+
+    data = await part.read()
+    out = await asyncio.to_thread(heic_to_jpeg, data)
+    if out is not None:
+        _replace(part, data, out)
+        name = part.filename or "photo"
+        part.filename = (name.rsplit(".", 1)[0] if "." in name else name) + ".jpg"
+        part.headers = Headers({**dict(part.headers), "content-type": "image/jpeg"})
+    await part.seek(0)
+
+
+def _replace(part, data: bytes, out: bytes) -> None:  # type: ignore[no-untyped-def]
+    part.file.seek(0)
+    part.file.write(out)
+    part.file.truncate()
+    part.size = len(out)
+    part.original = data  # EXIF (GPS, capture time) is read from here, never stored
+
+
 async def _shrink_part(part) -> None:  # type: ignore[no-untyped-def]
     """Shrink one multipart image in place, same format, so the declared name and mime stay true."""
     head = await part.read(12)
     await part.seek(0)
+    if head[4:8] == b"ftyp" and head[8:12] in _HEIC_BRANDS:
+        await _heic_part(part)
+        return
     if not head.startswith(_MAGIC):
         return
     data = await part.read()
     out, fmt = await asyncio.to_thread(shrink_image, data, allow_png_to_jpeg=False)
     if fmt is not None:
-        part.file.seek(0)
-        part.file.write(out)
-        part.file.truncate()
-        part.size = len(out)
-        part.original = data  # EXIF (GPS, capture time) is read from here, never stored
+        _replace(part, data, out)
     await part.seek(0)
 
 
