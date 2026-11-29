@@ -11,3 +11,6 @@ test('forbidden OCE write answers the Farsi checklist message',async()=>{const c
   const r=await routes['/api/tasks/setChecklistCheckedValue'](c);assert.match(r.error,/مجاز به تغییر چک لیست/)});
 test('OCE 404 on a visible task answers the non-member message',async()=>{const c=ctx('user',[],'u');c.oce.get=async()=>{throw new Error('oce GET /tasks/'+T+' 404')};
   const r=await routes['/api/tasks/setChecklistCheckedValue'](c);assert.strictEqual(r.error,'شما عضو پروژهٔ این وظیفه نیستید. از مدیر پروژه بخواهید شما را به پروژه اضافه کند.')});
+test('live a_.js checklist tick: refused tick reverts the box and shows the server message',()=>{const LIVE='r.invokeApi("tasks.setChecklistCheckedValue",{token:n.access_token,checklistId:t._id,checked:o}),o?(t.checked_at=new Date,t.checked_by=r.getUserId()):(t.checked_by=null,t.checked_at=null)';
+  const out=P.patch(LIVE);assert.ok(out.includes('checked:o}).then(function(s){s&&s.error&&(t.checked=!t.checked,r.showToastError(s.error))}),o?(t.checked_at'));
+  assert.strictEqual(P.patch(out),out);assert.strictEqual(P.patch('x=1'),'x=1');assert.strictEqual(P.patch(5),5)});
