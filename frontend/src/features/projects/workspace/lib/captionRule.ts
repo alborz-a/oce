@@ -13,9 +13,9 @@ export function isCaptionValid(raw: string): boolean {
   return words.length >= MIN_WORDS && chars >= MIN_CHARS;
 }
 
-/** Room kinds that require a caption on every file send (DM stays free). */
+/** Every room kind but a DM requires a caption on a file send; an unknown kind counts as required. */
 export function captionRequiredFor(kind: string | null | undefined): boolean {
-  return kind === 'project' || kind === 'group';
+  return kind !== 'dm';
 }
 
 export const CAPTION_HINT = 'برای ارسال فایل، یک توضیح حداقل دو کلمه‌ای و دست‌کم هشت حرف بنویسید';

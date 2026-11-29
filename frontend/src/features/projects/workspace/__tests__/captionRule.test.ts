@@ -19,11 +19,9 @@ describe('isCaptionValid', () => {
 });
 
 describe('captionRequiredFor', () => {
-  it('project and group only', () => {
-    expect(captionRequiredFor('project')).toBe(true);
-    expect(captionRequiredFor('group')).toBe(true);
+  it('every room kind but dm', () => {
+    for (const k of ['project', 'group', 'company', 'channel', undefined]) expect(captionRequiredFor(k)).toBe(true);
     expect(captionRequiredFor('dm')).toBe(false);
-    expect(captionRequiredFor(undefined)).toBe(false);
   });
 });
 

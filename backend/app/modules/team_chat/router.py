@@ -183,8 +183,8 @@ async def post_message(
                 status_code=403,
                 detail="project_capability_required:chat.write",
             )
-    # Users only: import_history/bots do not pass here. DM and company rooms stay caption-free.
-    if body.document_ids and room.kind in ("project", "group") and not caption_ok(body.text):
+    # Users only: import_history/bots do not pass here. Only DM rooms stay caption-free.
+    if body.document_ids and room.kind != "dm" and not caption_ok(body.text):
         raise HTTPException(status_code=422, detail=CAPTION_ERROR)
     row = await svc.post_message(
         room_id,
@@ -229,7 +229,7 @@ async def upload_room_file(
     if not allowed:
         raise HTTPException(status_code=429, detail="Too many uploads", headers={"Retry-After": "60"})
     project_id = await svc.upload_project_id(room)
-    doc = await DocumentService(session).upload_document(project_id, file, category, str(user_id), shrink_images=True)
+    doc = await DocumentService(session).upload_document(project_id, file, category, str(user_id))
     return {"id": doc.id, "name": doc.name, "mime_type": doc.mime_type, "size": doc.file_size, "project_id": doc.project_id}
 
 

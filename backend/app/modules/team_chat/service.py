@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import flag_modified
 
 from app.dependencies import accessible_project_ids, verify_project_access
+from app.modules.team_chat.caption import CAPTION_ERROR, caption_ok
 from app.modules.team_chat.hub import chat_hub
 from app.modules.team_chat.models import ChatMember, ChatMessage, ChatRoom
 from app.modules.team_chat.schemas import MAX_TEXT, ColleagueResponse, ImportRequest, ImportResult
@@ -504,6 +505,9 @@ class TeamChatService:
         await self.require_access(msg.room_id, user_id)
         if msg.author_id != user_id:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only the author can edit")
+        # An edit must not strip the caption a file was sent with.
+        if msg.document_ids and (await self.get_room(msg.room_id)).kind != "dm" and not caption_ok(text):
+            raise HTTPException(status_code=422, detail=CAPTION_ERROR)
         msg.text = text.strip()
         msg.edited_at = datetime.now(UTC)
         await self.session.flush()
