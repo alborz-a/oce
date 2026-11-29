@@ -28,6 +28,7 @@ var CSS='.rs-album{position:relative;direction:rtl;width:264px;max-width:100%;ma
 '.rs-album .rs-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}'+
 '.rs-album .rs-grid button{position:relative;aspect-ratio:1}'+
 '.rs-album .rs-grid img{position:absolute;inset:0}'+
+'.rs-album .rs-play{position:absolute;inset:0;margin:auto;width:40px;height:40px;line-height:40px;border-radius:999px;background:rgba(0,0,0,.55);color:#fff}'+
 '.rs-album .rs-more{position:absolute;left:8px;bottom:8px;padding:1px 9px;border-radius:999px;background:rgba(0,0,0,.7);color:#fff;font-weight:700;font-size:13px}'+
 '.rs-album .rs-cap{margin-top:6px;white-space:pre-wrap;word-break:break-word}';
 
@@ -46,6 +47,7 @@ function build(list){
     b.type='button';b.setAttribute('aria-label','نمایش عکس '+(i+1).toLocaleString('fa-IR')+' از '+n.toLocaleString('fa-IR'));
     img.src=x.thumbs;img.alt='';img.loading='lazy';b.appendChild(img);
     if(stack){var p=FAN[n][i];b.style.cssText='right:'+(p[0]+6)+'px;top:'+(p[1]+6)+'px;transform:rotate('+p[2]+'deg);z-index:'+(i+1)}
+    if(x.media.hasAttribute('my-message-video')){var play=document.createElement('span');play.className='rs-play';play.textContent='▶';b.appendChild(play)}
     if(i===3&&n>4){var more=document.createElement('span');more.className='rs-more';more.dir='ltr';more.textContent='+'+(n-4).toLocaleString('fa-IR');b.appendChild(more)}
     // the original picture element owns Mizito's viewer click handler
     b.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();x.media.click()});
