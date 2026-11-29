@@ -6,7 +6,7 @@ const ROOT=path.resolve(process.env.MIRROR_DIR||path.join(__dirname,'mirror'));
 const OVERRIDES=path.join(__dirname,'overrides');
 const ctxlib=require('./lib/ctx'),{Unauthorized}=require('./lib/oce');
 const brand=require('./modules/brand'),chat=require('./modules/chat');
-const routes=Object.assign({},...['brand','chat','projects','tasks','letters','dashboard','misc','files'].map(m=>require('./modules/'+m).routes));
+const routes=Object.assign({},...['brand','chat','projects','tasks','letters','dashboard','misc','files','labels'].map(m=>require('./modules/'+m).routes));
 const MIME={'.js':'application/javascript','.css':'text/css','.html':'text/html; charset=utf-8','.webmanifest':'application/manifest+json','.svg':'image/svg+xml','.png':'image/png','.gif':'image/gif','.webp':'image/webp','.woff2':'font/woff2','.woff':'font/woff','.ttf':'font/ttf','.ico':'image/x-icon','.json':'application/json','.jpg':'image/jpeg'};
 const ABS=/(["'(=`])\/(assets\/|views\/|lib\/|c_\.js|a_\.js|app\.css|manifest\.webmanifest|sw\.js)/g;
 // missing art images under assets/img answer a tiny placeholder (200) instead of 404; real files and overrides win. jpg has no alpha (white 1x1).
