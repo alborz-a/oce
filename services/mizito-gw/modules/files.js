@@ -4,6 +4,7 @@
 // a team-chat message with document_ids + metadata.files. Download: content.getDownloadLink -> /cdn/dl/<token>.
 const crypto=require('crypto');
 const {BASE,hex}=require('../lib/oce');
+const NAMES=require('../lib/att-names');
 const PENDING=new Map(); // content id -> {user,name,mime,buf,at}
 const META=new Map();    // OCE photo uuid -> {name,mime,size} for imported attachments
 const TTL=3600000, MAX_UPLOAD=+process.env.MAX_UPLOAD||26214400, MAX_PENDING_USER=8;
@@ -12,6 +13,8 @@ const cleanName=n=>String(n||'file').replace(/[\u0000-\u001f\u007f\\/"<>|:*?]/g,
 const hex32=u=>String(u).replace(/-/g,'');
 const uuidOf=h=>h.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/,'$1-$2-$3-$4-$5');
 const isImg=(mime,name)=>/^image\/(png|jpe?g|webp|gif)/.test(mime||'')||/\.(png|jpe?g|webp|gif)$/i.test(name||'');
+// ASCII fallback plus RFC 5987 form, so a Farsi file name downloads as typed
+const disposition=n=>'attachment; filename="'+n.replace(/[^\x20-\x7e]|["\\]/g,'_')+'"; filename*=UTF-8\x27\x27'+encodeURIComponent(n).replace(/['()*]/g,c=>'%'+c.charCodeAt(0).toString(16).toUpperCase());
 const plain=s=>String(s||'').replace(/<[^>]*>/g,'').trim();
 function sweep(){const n=Date.now();for(const [k,v] of PENDING)if(n-v.at>TTL)PENDING.delete(k)}
 function mediaObj(id,name,mime,size,image){
@@ -112,8 +115,9 @@ async function phFetch(c,uuid){
 function pendingList(c,atts){const out=(atts||[]).map(a=>{const id=(a&&a.photo&&a.photo.photo_medium&&a.photo.photo_medium.content)||(a&&a.document&&a.document.content);const p=PENDING.get(id);return p&&p.user===c.me.hexId?Object.assign({id},p):null});return out.every(Boolean)?out:null}
 async function attachToLetter(c,letterId,list){for(const p of list){const fd=new FormData();fd.append('file',new Blob([p.buf],{type:p.mime}),p.name);
   const r=await fetch(BASE+'/api/v1/correspondence/'+letterId+'/attachments/',{method:'POST',headers:{authorization:'Bearer '+c.oce.token},body:fd,signal:AbortSignal.timeout(60000)});
-  if(r.status===401)throw new Unauthorized('oce 401');if(!r.ok)throw new Error('oce letter attachment '+r.status);PENDING.delete(p.id)}}
-const letterFile=(messageId,k,a)=>{const name=a.filename||a.name||'file',o=mediaObj('la-'+hex32(messageId)+'-'+k,name,a.mime_type||'application/octet-stream',a.size||-1,false);return Object.assign(o,{_id:hex32(messageId)+'-'+k,name,size:o.document.size})};
+  if(r.status===401)throw new Unauthorized('oce 401');if(!r.ok)throw new Error('oce letter attachment '+r.status);
+  const j=await Promise.resolve().then(()=>r.json()).catch(()=>null),stored=j&&Array.isArray(j.attachments)&&j.attachments[j.attachments.length-1];if(stored)NAMES.put(letterId,stored,p.name);PENDING.delete(p.id)}}
+const letterFile=(messageId,k,a)=>{const stored=a.filename||a.name||'file',name=NAMES.get(messageId,stored)||stored,o=mediaObj('la-'+hex32(messageId)+'-'+k,name,a.mime_type||'application/octet-stream',a.size||-1,false);return Object.assign(o,{_id:hex32(messageId)+'-'+k,name,size:o.document.size})};
 // /cdn/<name> additions: pending preview, dl-<doc> stream, ph-<photo> stream when OCE has no presigned url. Returns {status,type,body,headers} or null.
 async function cdn(c,name){
   let m;
@@ -129,7 +133,8 @@ async function cdn(c,name){
   if((m=/^(?:dl\/)?la-([0-9a-f]{32})-(\d{1,3})$/.exec(name))){ // letter attachment: OCE allows thread participants only
     const r=await c.oce.raw('/correspondence/'+uuidOf(m[1])+'/attachments/'+m[2]);const body=Buffer.from(await r.arrayBuffer());
     const cd=r.headers.get('content-disposition')||'';const nm=(cd.match(/filename\*?=(?:UTF-8''|utf-8'')?"?([^";]+)/i)||[])[1]||'download.bin';
-    return {type:'application/octet-stream',body,headers:{...SAFE_HDR,'content-disposition':'attachment; filename="'+encodeURIComponent(decodeURIComponent(nm))+'"'}};
+    const stored=decodeURIComponent(nm),orig=NAMES.get(m[1],stored)||stored;
+    return {type:'application/octet-stream',body,headers:{...SAFE_HDR,'content-name':encodeURI(orig),'content-disposition':disposition(orig)}};
   }
   if((m=/^(?:dl\/)?ph-([0-9a-f]{32})$/.exec(name))){
     const u=uuidOf(m[1]);return phFetch(c,u);

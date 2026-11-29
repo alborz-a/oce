@@ -44,3 +44,15 @@ test('send with an unknown content id returns an error and does not compose',asy
     assert.strictEqual(fetched.length,0);
   });
 });
+
+test('original attachment name survives upload, listing and download header',async()=>{
+  const fs=require('fs'),os=require('os'),path=require('path');process.env.MIZITO_STATE_DIR=fs.mkdtempSync(path.join(os.tmpdir(),'attn-'));
+  const N=require('../lib/att-names');N._reset();const F=require('../modules/files');const id='fb569b40-97c7-4436-a570-d0f631604cc1',stored='correspondence/attachments/'+id+'_fb570e24.pdf';
+  const real=global.fetch;global.fetch=async()=>({ok:true,status:201,json:async()=>({attachments:[stored]})});
+  try{await F.attachToLetter({oce:{token:'t'}},id,[{id:'x',name:'گزارش "ماه".pdf',mime:'application/pdf',buf:Buffer.from('a')}])}finally{global.fetch=real}
+  N._reset();assert.equal(F.letterFile(id,0,{name:id+'_fb570e24.pdf'}).name,'گزارش "ماه".pdf');
+  const c={oce:{raw:async()=>({headers:{get:()=>'attachment; filename="fb570e24.pdf"'},arrayBuffer:async()=>new ArrayBuffer(1)})}};
+  const r=await F.cdn(c,'dl/la-'+id.replace(/-/g,'')+'-0');
+  assert.ok(r.headers['content-disposition'].endsWith("filename*=UTF-8''"+encodeURIComponent('گزارش "ماه".pdf')));
+  assert.equal(decodeURI(r.headers['content-name']),'گزارش "ماه".pdf');
+});
