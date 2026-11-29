@@ -84,6 +84,7 @@ class Run:
     def __init__(self, apply: bool, ledger: Path, backup_dir: Path, keep_free: int) -> None:
         self.apply, self.ledger = apply, ledger
         self.backup_dir, self.keep_free = backup_dir, keep_free
+        self.no_backup = False
         self.done: set[str] = set()
         if apply and ledger.exists():
             self.done = {json.loads(x)["key"] for x in ledger.read_text().splitlines() if x.strip()}
@@ -118,6 +119,8 @@ class Run:
 
     def save_original(self, key: str, data: bytes) -> None:
         """Original goes to disk, outside the bucket, with its sha256 in the manifest, before anything is overwritten."""
+        if self.no_backup:  # owner order 2026-11-29: no backup for the imported run
+            return
         dst = self.backup_dir / key
         if not dst.exists():
             self.backup_dir.mkdir(parents=True, exist_ok=True)
@@ -228,11 +231,13 @@ def main() -> int:
     ap.add_argument("--ledger", type=Path, required=True)
     ap.add_argument("--backup-dir", type=Path, required=True)
     ap.add_argument("--keep-free-gb", type=float, default=8)
+    ap.add_argument("--no-backup", action="store_true", help="overwrite without keeping the original")
     ap.add_argument("--no-bucket", action="store_true")
     ap.add_argument("--skip", action="append", default=[], help="leave out keys containing this text")
     ap.add_argument("--restore", action="append", help="ledger key to put back from the backup dir")
     a = ap.parse_args()
     run = Run(a.apply, a.ledger, a.backup_dir, int(a.keep_free_gb * 1e9))
+    run.no_backup = a.no_backup
     if a.restore:
         for key in a.restore:
             run.restore(key)
