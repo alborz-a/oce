@@ -373,6 +373,9 @@ async def get_current_user_payload(
 
                 reject_token_issued_before_password_change(iat, user.password_changed_at)
                 await reject_revoked_session(session, payload.get("sid"), user.id)
+                from app.modules.correspondence.models import letter_viewer
+
+                letter_viewer.set(str(user.id))
 
                 # Restricted project-user mode: deny-by-default API allowlist.
                 # Reuses the user row loaded above (no extra query).

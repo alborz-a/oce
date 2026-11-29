@@ -6,11 +6,24 @@ Tables:
     oe_correspondence_correspondence - project correspondence with direction and contact tracking
 """
 
+import os
 import uuid
+from contextvars import ContextVar
 from datetime import UTC, datetime
+from typing import Any
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import (
+    JSON,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    event,
+    func,
+)
+from sqlalchemy.orm import Mapped, Session, mapped_column, with_loader_criteria
 
 from app.database import GUID, Base
 
@@ -211,4 +224,35 @@ class CorrespondenceLetterRead(Base):
     )
     read_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=lambda: datetime.now(UTC)
+    )
+
+
+# Imported Mizito letters belong to Arash: only these users (Arash, main system admin) may read them.
+IMPORTED_LETTER_VIEWERS = frozenset(
+    x.strip()
+    for x in os.environ.get(
+        "OE_IMPORTED_LETTER_VIEWERS",
+        "b2b92283-bff0-40c4-917f-7f509c57217f,c5f854d7-ca60-483e-a0d5-dcf2c7d9f9ce",
+    ).split(",")
+    if x.strip()
+)
+# Authenticated user of this request. Unset (jobs, API keys) hides imported letters.
+letter_viewer: ContextVar[str | None] = ContextVar("oe_letter_viewer", default=None)
+
+
+@event.listens_for(Session, "do_orm_execute")
+def _hide_imported_letters(state: Any) -> None:
+    """Every ORM read of letters (lists, detail, search, counts, joins) goes through here."""
+    if not (state.is_select or state.is_update or state.is_delete):
+        return
+    if state.is_column_load or state.is_relationship_load:
+        return
+    if state.execution_options.get("include_imported_letters") or letter_viewer.get() in IMPORTED_LETTER_VIEWERS:
+        return
+    state.statement = state.statement.options(
+        with_loader_criteria(
+            Correspondence,
+            func.coalesce(Correspondence.metadata_["source"].as_string(), "") != "mizito-export",
+            include_aliases=True,
+        )
     )

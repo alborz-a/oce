@@ -85,7 +85,11 @@ async def register_letter(session, letter: Correspondence, prefix: str, now_utc:
     await session.refresh(letter, attribute_names=["secretariat_number"])
     if letter.secretariat_number is not None:
         return letter
-    current_max = (await session.execute(select(func.max(Correspondence.secretariat_number)))).scalar()
+    current_max = (
+        await session.execute(
+            select(func.max(Correspondence.secretariat_number)).execution_options(include_imported_letters=True)
+        )
+    ).scalar()
     letter.secretariat_number = next_number(current_max)
     letter.secretariat_prefix = prefix
     letter.secretariat_postfix = jalali_postfix(tehran_date(now_utc))
