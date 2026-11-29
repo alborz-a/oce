@@ -2,11 +2,13 @@
 
 In-memory SQLite, service and route functions called directly (no network, no PostgreSQL), like
 ``test_letter_unread.py``. Scope and user lookups are monkeypatched; the scope SQL itself is
-``shareable_user_ids`` and is covered by the project-membership tests in ``tests/teams``.
+``shareable_user_ids`` is replaced by a stub here; the real Mizito send rule is covered by
+``test_shareable_user_ids_mizito_rule``.
 """
 
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import date
 
@@ -26,11 +28,12 @@ from app.modules.correspondence.service import CorrespondenceService
 
 ALICE = uuid.uuid4()
 BOB = uuid.uuid4()
-CAROL = uuid.uuid4()  # shares a project with ALICE and BOB
-DAVE = uuid.uuid4()  # no shared project with anyone
+CAROL = uuid.uuid4()  # member: may write to everyone
+DAVE = uuid.uuid4()  # guest with no guest_contacts entry: may write to nobody
 ADMIN = uuid.uuid4()
 
 SCOPE = {ALICE: {BOB, CAROL}, BOB: {ALICE, CAROL}, CAROL: {ALICE, BOB}, DAVE: set()}
+_real_shareable_user_ids = mb.shareable_user_ids  # captured before the autouse stub replaces it
 
 
 @pytest.fixture
@@ -254,6 +257,37 @@ async def test_legacy_unread_count_excludes_mailbox_letters(session):
     await _compose(session, ALICE, [BOB])
     await session.commit()
     assert await CorrespondenceService(session).unread_letter_count(BOB, None) == 0
+
+
+@pytest.fixture
+async def user_session():
+    from app.modules.users.models import User
+
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    async with engine.begin() as conn:
+        await conn.run_sync(User.__table__.create)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    async with factory() as s:
+        yield s
+    await engine.dispose()
+
+
+async def test_shareable_user_ids_mizito_rule(user_session, tmp_path, monkeypatch):
+    from app.modules.users.models import User
+
+    editor, viewer, guest_ok, other = (uuid.uuid4() for _ in range(4))
+    for uid, role in ((editor, "editor"), (viewer, "viewer"), (guest_ok, "viewer"), (other, "viewer")):
+        user_session.add(
+            User(id=uid, email=f"{uid.hex[:8]}@x.co", hashed_password="x", full_name=f"u {uid.hex[:4]}", role=role, is_active=True)
+        )
+    await user_session.flush()
+    perms = tmp_path / "perms.json"
+    perms.write_text(json.dumps({"lists": {"guest_contacts": [guest_ok.hex[:24]]}}), encoding="utf-8")
+    monkeypatch.setenv("MIZITO_PERMS_FILE", str(perms))
+    assert await _real_shareable_user_ids(user_session, editor, False) is None  # member: no limit
+    assert await _real_shareable_user_ids(user_session, viewer, False) == {guest_ok}  # guest: list only
+    monkeypatch.setenv("MIZITO_PERMS_FILE", str(tmp_path / "missing.json"))
+    assert await _real_shareable_user_ids(user_session, viewer, False) == set()  # unreadable file: fail closed
 
 
 async def test_unread_filter_search_and_date_range(session):

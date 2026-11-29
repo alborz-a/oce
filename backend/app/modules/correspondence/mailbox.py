@@ -6,13 +6,15 @@ A mailbox letter is one ``Correspondence`` row per message with ``sender_user_id
 ``project_id`` NULL. Each message has ``CorrespondenceLetterRecipient`` rows (sender, to, forward)
 that decide who sees it. Read marks reuse ``CorrespondenceLetterRead``.
 
-Access: sender, recipients and global admin only. Recipients must share a project with the caller
-(same rule as team chat colleagues) unless the caller is admin.
+Access: sender, recipients and global admin only. Mizito rule for sending: members reach everyone;
+guests (OCE viewer) reach only the ids in the gateway permission list ``guest_contacts``.
 """
 
 from __future__ import annotations
 
 import html
+import json
+import os
 import re
 import uuid
 from datetime import UTC, date, datetime, timedelta
@@ -203,49 +205,32 @@ async def _users(session, ids: set[uuid.UUID], *, active_only: bool = False) -> 
     return {u.id: (u.full_name or u.email or "", u.avatar_url) for u in rows}
 
 
-async def shareable_user_ids(session, viewer: uuid.UUID, is_admin: bool) -> set[uuid.UUID] | None:
-    """Users who may receive a letter from ``viewer``. ``None`` = no limit (admin).
+def _guest_contacts() -> set[str]:
+    """24-hex user ids from the gateway permission file. Unreadable file = empty (fail closed)."""
+    path = os.environ.get("MIZITO_PERMS_FILE", "/etc/oce/mizito-gw/perms.json")
+    try:
+        return {str(x) for x in json.loads(Path(path).read_text(encoding="utf-8"))["lists"]["guest_contacts"]}
+    except (OSError, ValueError, KeyError, TypeError):
+        return set()
 
-    Same scope as ``TeamChatService.list_colleagues``: members or owners of a project the viewer
-    belongs to or owns, active, hidden system users excluded. No row limit.
-    """
+
+async def shareable_user_ids(session, viewer: uuid.UUID, is_admin: bool) -> set[uuid.UUID] | None:
+    """Users who may receive a letter from ``viewer``. ``None`` = no limit.
+    Mizito rule: members reach everyone; guests (OCE viewer) only the ids in the workspace permission guest_contacts."""
     if is_admin:
         return None
-    from app.modules.projects.models import Project
-    from app.modules.teams.access import member_project_ids_subquery
-    from app.modules.teams.models import Team, TeamMembership
     from app.modules.users.models import User
 
-    scope = (
-        (
-            await session.execute(
-                select(Project.id).where(
-                    or_(
-                        Project.id.in_(member_project_ids_subquery(viewer)),
-                        Project.owner_id == viewer,
-                    )
-                )
-            )
-        )
-        .scalars()
-        .all()
-    )
-    if not scope:
-        return set()
-    member_ids = (
-        select(TeamMembership.user_id).join(Team, Team.id == TeamMembership.team_id).where(Team.project_id.in_(scope))
-    )
-    owner_ids = select(Project.owner_id).where(Project.id.in_(scope))
+    role = (await session.execute(select(User.role).where(User.id == viewer))).scalar_one_or_none()
+    if role in {"admin", "manager", "editor"}:
+        return None
+    allowed = _guest_contacts()
     rows = (
         await session.execute(
-            select(User.id, User.email, User.full_name).where(
-                User.is_active.is_(True),
-                User.id != viewer,
-                or_(User.id.in_(member_ids), User.id.in_(owner_ids)),
-            )
+            select(User.id, User.email, User.full_name).where(User.is_active.is_(True), User.id != viewer)
         )
     ).all()
-    return {r.id for r in rows if not is_hidden_system_user(r.email, r.full_name)}
+    return {r.id for r in rows if r.id.hex[:24] in allowed and not is_hidden_system_user(r.email, r.full_name)}
 
 
 async def validate_recipients(session, viewer: uuid.UUID, is_admin: bool, targets: list[uuid.UUID]) -> list[uuid.UUID]:
@@ -253,7 +238,7 @@ async def validate_recipients(session, viewer: uuid.UUID, is_admin: bool, target
     others = [t for t in targets if t != viewer]
     allowed = await shareable_user_ids(session, viewer, is_admin)
     if allowed is not None and any(t not in allowed for t in others):
-        raise HTTPException(status_code=403, detail="Recipient is outside your projects")
+        raise HTTPException(status_code=403, detail="Guests may only write to allowed contacts")
     found = await _users(session, set(targets), active_only=True)
     if len(found) != len(targets):
         raise HTTPException(status_code=422, detail="Unknown recipient")
@@ -854,7 +839,8 @@ async def search_recipients(
     session: SessionDep,
     user_id: CurrentUserId,
     q: str = Query("", max_length=80),
-    limit: int = Query(20, ge=1, le=50),
+    limit: int = Query(20, ge=1, le=500),
+    payload: CurrentUserPayload = None,
     _perm: None = Depends(RequirePermission("correspondence.read")),
 ) -> list[RecipientOut]:
     """Letter recipient picker for staff: name, title and avatar only.
@@ -868,6 +854,9 @@ async def search_recipients(
     stmt = select(User).where(User.is_active.is_(True), User.id != _as_uuid(user_id))
     if term:
         stmt = stmt.where(User.full_name.ilike(f"%{term}%"))
+    allowed = await shareable_user_ids(session, _as_uuid(user_id), viewer_is_admin(payload))
+    if allowed is not None:
+        stmt = stmt.where(User.id.in_(allowed))
     rows = (await session.execute(stmt.order_by(User.full_name).limit(limit * 2))).scalars().all()
     return [
         RecipientOut(id=u.id, full_name=u.full_name or u.email, job_title=u.job_title, avatar_url=u.avatar_url)
@@ -998,7 +987,7 @@ async def compose(
     session: SessionDep,
     user_id: CurrentUserId,
     payload: CurrentUserPayload,
-    _perm: None = Depends(RequirePermission("correspondence.create")),
+    _perm: None = Depends(RequirePermission("correspondence.send")),
 ) -> LetterOut:
     viewer = _as_uuid(user_id)
     if data.project_id is not None:
@@ -1033,7 +1022,7 @@ async def reply(
     session: SessionDep,
     user_id: CurrentUserId,
     payload: CurrentUserPayload,
-    _perm: None = Depends(RequirePermission("correspondence.create")),
+    _perm: None = Depends(RequirePermission("correspondence.send")),
 ) -> LetterOut:
     letter = await reply_letter(session, _as_uuid(user_id), viewer_is_admin(payload), letter_id, data.body)
     return LetterOut(
