@@ -30,7 +30,8 @@ async function letterUuid(c,h){for(const box of ['inbox','outbox','archived','pa
 const person=(p,seen)=>({user:hex(p.user_id),unread:!seen,_id:hex(p.user_id),seen_date:null});
 function msgRow(c,m,l,i){const d=LS.senderOf(hex(m.id));return {_id:hex(m.id),from:d?d.id:(m.sender_user_id?hex(m.sender_user_id):''),to:(m.recipients||[]).map(p=>person(p,true)),receivers:(m.recipients||[]).map(p=>hex(p.user_id)),subject:l.subject,
   send_date:c.iso(m.sent_at),content:m.body_html||'',reply_to:i?hex(l.thread_id):undefined,thread:hex(l.thread_id),short_content:plain(m.body_html).slice(0,40),is_seen:true,labels:[],labels_changed:[],dialogs:[],dialogs_changed:[],
-  secretariat:secOf(c,l)||undefined,attachments:(m.attachments||[]).map((a,k)=>({_id:hex(m.id)+k,name:a.filename||a.name||'file',size:a.size||-1}))}}
+  secretariat:secOf(c,l)||undefined,attachments:letterFiles(m)}}
+const letterFiles=m=>(m.attachments||[]).map((a,k)=>require('./files').letterFile(m.id,k,a));
 const plain=s=>String(s||'').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim();
 // Admin-only read of Mizito-export letters (owner decision 2026-11-25, option 1). Rows sit in the shared general project
 // (OCE has no mailbox rows for them, so /mailbox/ never returns them). Read with the CALLER's token via /correspondence/?project_id=.
@@ -57,7 +58,7 @@ const routes={
  '/api/inbox/getHistory':async c=>{const mz=isLetterAdmin(c)?mzFind(await mzRows(c),c.b.thread||c.b.msg_id||c.b._id||c.b.id):null;if(mz)return mzHistory(c,mz);
   const l=await letterUuid(c,c.b.thread||c.b.msg_id||c.b._id||c.b.id);if(!l)return {};
   const t=await c.oce.get('/correspondence/'+l.id+'/thread/');const ms=t.messages||[];const head=ms[0]||{};
-  const o=Object.assign(msgRow(c,head,Object.assign({},l,t,{thread_id:l.thread_id}),0),{_id:hex(t.thread_id||l.thread_id),count:ms.length,bookmarked:false,attachments:(ms.flatMap(m=>m.attachments||[])).map((a,k)=>({_id:hex(l.id)+k,name:a.filename||a.name||'file',size:a.size||-1}))});
+  const o=Object.assign(msgRow(c,head,Object.assign({},l,t,{thread_id:l.thread_id}),0),{_id:hex(t.thread_id||l.thread_id),count:ms.length,bookmarked:false,attachments:ms.flatMap(letterFiles)});
   o.messages=ms.slice(1).map(m=>msgRow(c,m,Object.assign({},l,t,{thread_id:l.thread_id}),1));return o},
   '/api/inbox/getInbox':async c=>{const reg=!!c.b.only_secretariat||/^secretariat-/.test(c.b.mode||''),t=+c.b.secretariat_letter_type||(c.b.mode==='secretariat-in'?1:c.b.mode==='secretariat-out'?2:2),box=reg?(t===1?'inbox':'outbox'):c.b.mode==='outbox'?'outbox':c.b.mode==='archived'?'archived':'inbox';const rows=(await mailbox(c,box)).map(l=>row(c,l));
   if(!isLetterAdmin(c))return reg?rows.filter(regOk(c)):rows;
@@ -67,12 +68,15 @@ const routes={
   const all=rows.concat(mz);return (reg?all.filter(regOk(c)):all).sort((a,b)=>String(b.send_date||'').localeCompare(String(a.send_date||'')))},
  '/api/inbox/badge':async c=>{if(require('../lib/owner-dash').on(c)&&process.env.MIZITO_OWNER_ZERO_UNREAD==='1')return {inbox_count:0};const r=await c.oce.get('/correspondence/mailbox/unread-count/');return {inbox_count:r.count||0}},
  '/api/inbox/send':async c=>{const b=c.b;if(!b.to||!b.to.length)return fail('گیرنده انتخاب نشده است');
+  const F=require('./files'),files=F.pendingList(c,b.attachments);if(!files)return fail('پیوست در دسترس نیست؛ دوباره بارگذاری کنید');
+  // letter already sent when an upload fails: say so, a plain "send failed" would invite a duplicate resend
+  const attach=async id=>{try{await F.attachToLetter(c,id,files);return null}catch(e){console.log('ERR letter attach',e.message);return fail('نامه ارسال شد ولی پیوست بارگذاری نشد')}};
   try{
     if(b.reply_to||b.thread){const l=await letterUuid(c,b.reply_to||b.thread);if(!l)return fail('نامه پیدا نشد');
-      await c.oce.post('/correspondence/'+l.id+'/reply/',{body:b.content||''});return {success:true}}
+      const x=await c.oce.post('/correspondence/'+l.id+'/reply/',{body:b.content||''});return (files.length&&await attach(x.id))||{success:true}}
     const ids=await recipientUuids(c,b.to);if(!ids)return fail('گیرنده مجاز نیست');
     const r=await c.oce.post('/correspondence/compose/',{subject:b.subject||'(بدون موضوع)',body:b.content||'',to_user_ids:ids});
-    return {success:true,_id:hex(r.id),thread:hex(r.thread_id)}
+    return (files.length&&await attach(r.id))||{success:true,_id:hex(r.id),thread:hex(r.thread_id)}
   }catch(e){return fail(deny(e)?'شما اجازهٔ ارسال نامه را ندارید':'ارسال نامه ناموفق بود')}},
  // OCE has no "next number" endpoint: estimate from the numbers the caller can see; real number is assigned at register time under OCE's lock.
  '/api/inbox/getLastSecretariatStatus':async c=>{let max=238;for(const box of ['inbox','outbox']){for(const l of await mailbox(c,box)){const p=l.letter_number&&parseNumber(l.letter_number);if(p&&p.number>max)max=p.number}}

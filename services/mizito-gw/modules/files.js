@@ -108,6 +108,12 @@ async function phFetch(c,uuid){
   }finally{PH_SEM--;PH_INFLIGHT.delete(K)}})();
   PH_INFLIGHT.set(K,p);return p;
 }
+// Letter attachments. Same PENDING buffer as chat uploads. null = an attachment this user has no pending upload for.
+function pendingList(c,atts){const out=(atts||[]).map(a=>{const id=(a&&a.photo&&a.photo.photo_medium&&a.photo.photo_medium.content)||(a&&a.document&&a.document.content);const p=PENDING.get(id);return p&&p.user===c.me.hexId?Object.assign({id},p):null});return out.every(Boolean)?out:null}
+async function attachToLetter(c,letterId,list){for(const p of list){const fd=new FormData();fd.append('file',new Blob([p.buf],{type:p.mime}),p.name);
+  const r=await fetch(BASE+'/api/v1/correspondence/'+letterId+'/attachments/',{method:'POST',headers:{authorization:'Bearer '+c.oce.token},body:fd,signal:AbortSignal.timeout(60000)});
+  if(r.status===401)throw new Unauthorized('oce 401');if(!r.ok)throw new Error('oce letter attachment '+r.status);PENDING.delete(p.id)}}
+const letterFile=(messageId,k,a)=>{const name=a.filename||a.name||'file',o=mediaObj('la-'+hex32(messageId)+'-'+k,name,a.mime_type||'application/octet-stream',a.size||-1,false);return Object.assign(o,{_id:hex32(messageId)+'-'+k,name,size:o.document.size})};
 // /cdn/<name> additions: pending preview, dl-<doc> stream, ph-<photo> stream when OCE has no presigned url. Returns {status,type,body,headers} or null.
 async function cdn(c,name){
   let m;
@@ -119,6 +125,11 @@ async function cdn(c,name){
     const r=await c.oce.raw('/team-chat/files/'+uuidOf(m[1])+'/').catch(()=>c.oce.raw('/documents/'+uuidOf(m[1])+'/download/'));const body=Buffer.from(await r.arrayBuffer());
     const cd=r.headers.get('content-disposition')||'';const nm=(cd.match(/filename\*?=(?:UTF-8'')?"?([^";]+)/i)||[])[1]||'download.bin';
     return {type:'application/octet-stream',body,headers:{...SAFE_HDR,'content-name':encodeURI(decodeURIComponent(nm)),'content-disposition':'attachment; filename="'+encodeURIComponent(decodeURIComponent(nm))+'"'}};
+  }
+  if((m=/^(?:dl\/)?la-([0-9a-f]{32})-(\d{1,3})$/.exec(name))){ // letter attachment: OCE allows thread participants only
+    const r=await c.oce.raw('/correspondence/'+uuidOf(m[1])+'/attachments/'+m[2]);const body=Buffer.from(await r.arrayBuffer());
+    const cd=r.headers.get('content-disposition')||'';const nm=(cd.match(/filename\*?=(?:UTF-8''|utf-8'')?"?([^";]+)/i)||[])[1]||'download.bin';
+    return {type:'application/octet-stream',body,headers:{...SAFE_HDR,'content-disposition':'attachment; filename="'+encodeURIComponent(decodeURIComponent(nm))+'"'}};
   }
   if((m=/^(?:dl\/)?ph-([0-9a-f]{32})$/.exec(name))){
     const u=uuidOf(m[1]);return phFetch(c,u);
@@ -152,4 +163,4 @@ function mkRoutes(chat){return {
     const m=c.b.media;if(!m||!(m._==='messageMediaPhoto'||m._==='messageMediaDocument'))return chat.routes['/api/chat/send'](c);
     const r=await chat.roomOf(c,c.b.dialog);if(!r)throw new Error('unknown dialog');
     return sendMedia(c,chat,r)}}}
-module.exports={raw,expand,prefetch,cdn,get routes(){return mkRoutes(require('./chat'))},isImg};
+module.exports={pendingList,attachToLetter,letterFile,raw,expand,prefetch,cdn,get routes(){return mkRoutes(require('./chat'))},isImg};
