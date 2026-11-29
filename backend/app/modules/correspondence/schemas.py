@@ -153,7 +153,7 @@ class CorrespondenceResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
 
     id: UUID
-    project_id: UUID
+    project_id: UUID | None = None  # mailbox letters have no project
     reference_number: str
     direction: str
     subject: str
