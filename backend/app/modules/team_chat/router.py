@@ -229,7 +229,7 @@ async def upload_room_file(
     if not allowed:
         raise HTTPException(status_code=429, detail="Too many uploads", headers={"Retry-After": "60"})
     project_id = await svc.upload_project_id(room)
-    doc = await DocumentService(session).upload_document(project_id, file, category, str(user_id), shrink_images=True)
+    doc = await DocumentService(session).upload_document(project_id, file, category, str(user_id))
     return {"id": doc.id, "name": doc.name, "mime_type": doc.mime_type, "size": doc.file_size, "project_id": doc.project_id}
 
 

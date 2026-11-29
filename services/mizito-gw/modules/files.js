@@ -154,6 +154,9 @@ async function setAvatar(c){
 async function dropAvatar(c){await c.oce.call('DELETE','/users/me/avatar/');require('../lib/oce').dropMe(c.oce.token);return {success:true}}
 
 function mkRoutes(chat){return {
+  // account modal «ذخیره» (was 404 = «خطایی رخ داد»). shortcut: only the name is saved, the other form fields have no OCE route here
+  '/api/profile/update':async c=>{const norm=s=>String(s||'').trim().replace(/\s+/g,' '),name=norm([c.b.first_name,c.b.last_name].map(norm).join(' '));
+    if(name&&name!==norm(c.me.raw.full_name)){await c.oce.call('PATCH','/users/me/',{full_name:name});require('../lib/oce').dropMe(c.oce.token)}return {success:true}},
   '/api/profile/updatePhoto':setAvatar,'/api/profile/removePhoto':dropAvatar,
   // account modal reads these on open; 404 shows «بخشی از اطلاعات حساب دریافت نشد». No OCE data behind them yet.
   '/api/profile/getEmailInfo':async c=>({email:c.me.raw.email||'',verified_email:true,email_send_notifications:false,email_readonly:true,pending_email:'',email_verification_expired:false}),

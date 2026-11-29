@@ -20,7 +20,7 @@ const HOSTS=/https?:\/\/(?:[a-z0-9-]+\.)*mizito\.ir/gi;
 const MAXBODY=+process.env.MAX_API_BODY||2097152;
 const SEC={'x-content-type-options':'nosniff','x-frame-options':'SAMEORIGIN','referrer-policy':'same-origin'};
 const text=t=>/javascript|html|json|manifest|css/.test(t);
-function proc(body,type){if(!text(type||''))return body;body=Buffer.isBuffer(body)?body.toString():body;if(typeof body==='string'){if(/manifest/.test(type))body=brand.manifest(body,BASE);else if(/json/.test(type))body=brand.brand(body);else{body=brand.brandStatic(body);if(/javascript|html|css/.test(type))body=brand.neutralLinks(body).replace(ABS,'$1'+BASE+'/$2');if(/javascript/.test(type)){body=require('./lib/emoji').patch(body,BASE);body=require('./lib/letter-send-patch').patch(body)}}}return body}
+function proc(body,type){if(!text(type||''))return body;body=Buffer.isBuffer(body)?body.toString():body;if(typeof body==='string'){if(/manifest/.test(type))body=brand.manifest(body,BASE);else if(/json/.test(type))body=brand.brand(body);else{body=brand.brandStatic(body);if(/javascript|html|css/.test(type))body=brand.neutralLinks(body).replace(ABS,'$1'+BASE+'/$2');if(/javascript/.test(type)){body=require('./lib/emoji').patch(body,BASE);body=require('./lib/letter-send-patch').patch(body)}if(/javascript|html/.test(type))body=require('./lib/media-patch').patch(body)}}return body}
 function send(res,code,body,type,extra){if(code===200)body=proc(body,type);
   res.writeHead(code,Object.assign({'content-type':type||'text/plain','cache-control':'no-store'},SEC,extra||{}));res.end(body)}
 // Static files (never API, never index.html): processed once per file+mtime, ETag/304, gzip, browser cache. URL with gw=<version> is immutable (version bumps each deploy); the rest revalidates after 1 h.
@@ -67,7 +67,7 @@ const srv=http.createServer((req,res)=>{
         if(!/^\/[A-Za-z0-9_\/.-]+$/.test(ap)||ap.includes('..')||ap.startsWith('//'))return avPlaceholder(res);
         const u=await c.oce.raw(ap);const b=Buffer.from(await u.arrayBuffer());const ct=(u.headers.get('content-type')||'').split(';')[0].trim();
         if(!/^image\/(png|jpe?g|webp|gif)$/.test(ct))return avPlaceholder(res);
-        res.writeHead(200,Object.assign({'content-type':ct,'cache-control':'private, max-age=300','content-security-policy':"sandbox; default-src 'none'"},SEC));return res.end(b)}
+        res.writeHead(200,Object.assign({'content-type':ct,'cache-control':'private, max-age=20','content-security-policy':"sandbox; default-src 'none'"},SEC));return res.end(b)}
       const f=path.join(ROOT,'assets/img/person-logo.png');return send(res,200,fs.readFileSync(f),'image/png')}catch(e){if(e instanceof Unauthorized)return send(res,401,'');
     // avatar with no OCE file: neutral placeholder, never 404 (OCE 404 on the avatar file throws in lib/oce)
     if(/^\/cdn\/(dl\/)?av-/.test(p))return avPlaceholder(res);
