@@ -43,7 +43,7 @@ s3 = boto3.client(
     aws_access_key_id=cfg.s3_access_key,
     aws_secret_access_key=cfg.s3_secret_key,
     region_name=cfg.s3_region,
-    config=Config(retries={"max_attempts": 5, "mode": "standard"}, connect_timeout=20, read_timeout=120),
+    config=Config(retries={"max_attempts": 12, "mode": "adaptive"}, connect_timeout=20, read_timeout=120),
 )
 BUCKET = cfg.s3_bucket
 APP_PREFIX = (cfg.s3_key_prefix or "").strip("/")
