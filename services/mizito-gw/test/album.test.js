@@ -1,5 +1,5 @@
 const test=require('node:test'),assert=require('node:assert');
-const {groups}=require('../shim/album.js');
+const {groups,titleOf}=require('../shim/album.js');
 const at=s=>new Date(Date.UTC(2026,0,1,10,0,s)).toISOString();
 const photo=(s,o={})=>({thumbs:'u'+s,msg:Object.assign({from:'a',date:at(s),media:{caption:''}},o)});
 
@@ -14,4 +14,12 @@ test('breaks on sender, time gap, new caption, date line, reply, non-photo, pend
   for(const second of [photo(1,{from:'b'}),photo(200),photo(1,{media:{caption:'متن دیگر'}}),photo(1,{needDate:true}),
     photo(1,{reply_to:'x'}),{msg:{from:'a',date:at(1)},thumbs:null},photo(1,{pending:true})])
     assert.deepStrictEqual(groups([photo(0),second]),[]);
+});
+test('text right after captionless photos becomes the album title',()=>{
+  const txt=(s,o={})=>({thumbs:null,msg:Object.assign({from:'a',date:at(s),message:'عنوان'},o)});
+  const items=[photo(0),photo(10),txt(20)];
+  assert.strictEqual(titleOf(items,[0,1]),2);
+  for(const t of [txt(20,{from:'b'}),txt(200),txt(20,{message:' '}),txt(20,{reply_to:'x'}),txt(20,{media:{}})])
+    assert.strictEqual(titleOf([photo(0),photo(10),t],[0,1]),-1);
+  assert.strictEqual(titleOf([photo(0,{media:{caption:'x'}}),photo(10,{media:{caption:'x'}}),txt(20)],[0,1]),-1);
 });
