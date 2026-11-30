@@ -1,0 +1,17 @@
+const test=require('node:test'),assert=require('node:assert');
+const {groups}=require('../shim/album.js');
+const at=s=>new Date(Date.UTC(2026,0,1,10,0,s)).toISOString();
+const photo=(s,o={})=>({thumbs:'u'+s,msg:Object.assign({from:'a',date:at(s),media:{caption:''}},o)});
+
+test('consecutive photos of one sender group, old uncaptioned history included',()=>{
+  assert.deepStrictEqual(groups([photo(0),photo(60),photo(170),photo(180)]),[[0,1,2,3]]);
+});
+test('same caption repeated by multi-send groups',()=>{
+  const c={media:{caption:'دو کلمه متن'}};
+  assert.deepStrictEqual(groups([photo(0,c),photo(1,c)]),[[0,1]]);
+});
+test('breaks on sender, time gap, new caption, date line, reply, non-photo, pending',()=>{
+  for(const second of [photo(1,{from:'b'}),photo(200),photo(1,{media:{caption:'متن دیگر'}}),photo(1,{needDate:true}),
+    photo(1,{reply_to:'x'}),{msg:{from:'a',date:at(1)},thumbs:null},photo(1,{pending:true})])
+    assert.deepStrictEqual(groups([photo(0),second]),[]);
+});

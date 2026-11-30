@@ -23,7 +23,8 @@ const HIDE_CSS=HIDE_SEL.join(',')+'{display:none!important}';
 const LOADER_CSS='.loader{padding:0!important;background:#fff!important}.loader *{display:none!important}';
 const GW_VER=require('../package.json').version||'1.4.0';
 const GW_DISP='RSD-'+GW_VER.split('.').slice(0,2).join('.');
-const SHIM=fs.readFileSync(path.join(__dirname,'..','shim','boot.js'),'utf8').replace('__OCE_LOGIN__',OCE_LOGIN).replace('__OLD_UI__',OLD?'1':'').replace('__OLD_BRAND__',OLDB?'1':'').replace('__BASE__',SECTION).replace('__GW_VER__',GW_VER).replace('__GW_DISP__',GW_DISP).replace('__HIDE_SEL__',HIDE_SEL.join(',').replace(/'/g,"\\'"));
+const SHIM=fs.readFileSync(path.join(__dirname,'..','shim','boot.js'),'utf8').replace('__OCE_LOGIN__',OCE_LOGIN).replace('__OLD_UI__',OLD?'1':'').replace('__OLD_BRAND__',OLDB?'1':'').replace('__BASE__',SECTION).replace('__GW_VER__',GW_VER).replace('__GW_DISP__',GW_DISP).replace('__HIDE_SEL__',HIDE_SEL.join(',').replace(/'/g,"\\'"))
+  +'\n'+fs.readFileSync(path.join(__dirname,'..','shim','album.js'),'utf8');
 const LOGO_SVG='assets/img/royal-star-logo.svg';
 // Icon files are versioned (-v2) so no cached old icon URL is ever reused; rewrite the mirror's old names.
 function icons(s){return s.replace(/assets\/img\/favicon\.ico(\?v=\d+)?/g,'assets/img/favicon-v2.ico').replace(/assets\/img\/icon-(192|512)\.png/g,'assets/img/icon-v2-$1.png').replace(/assets\/img\/icons\/icon_(152|167)\.png/g,'assets/img/icons/icon-v2-$1.png')}
