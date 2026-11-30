@@ -16,7 +16,14 @@ function groups(items){
     if(run.length&&!joins(i))flush();
     run.push(i)}
   flush();return out}
-if(typeof module!=='undefined'&&module.exports){module.exports={groups:groups};return}
+// A text message right after a run of captionless photos (same sender, within GAP) is the album title: index or -1.
+function titleOf(items,run){
+  var i=run[run.length-1]+1,x=items[i],m=x&&x.msg,a=items[run[0]].msg,l=items[run[run.length-1]].msg;
+  if(!m||x.thumbs||m.media||m.pending||m.reply_to||m.reply_to_mid||m.fwd_from||m.fwdFrom||m.needDate)return -1;
+  if(!String(m.message||'').trim()||m.from!==a.from||Math.abs(ms(m.date)-ms(l.date))>GAP)return -1;
+  for(var k=0;k<run.length;k++)if(caption(items[run[k]].msg))return -1;
+  return i}
+if(typeof module!=='undefined'&&module.exports){module.exports={groups:groups,titleOf:titleOf};return}
 
 // [right, top, rotation] per card, first picture at the back (right side: the app is RTL only)
 var FAN={2:[[0,0,5],[62,26,-4]],3:[[0,22,6],[48,2,-2],[96,16,-8]]};
@@ -39,7 +46,7 @@ function read(el){
   return {el:el,msg:m,media:media,thumbs:src?src:null}}
 function hide(el,on){if(!el)return;if(on){if(el.style.display!=='none'){el.style.display='none';el.setAttribute('data-rs-hidden','1')}}
   else if(el.getAttribute('data-rs-hidden')){el.style.display='';el.removeAttribute('data-rs-hidden')}}
-function build(list){
+function build(list,title){
   var box=document.createElement('div'),inner=document.createElement('div'),n=list.length,stack=n<4;
   box.className='rs-album';inner.className=stack?'rs-stack':'rs-grid';
   list.slice(0,4).forEach(function(x,i){
@@ -53,18 +60,20 @@ function build(list){
     b.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();x.media.click()});
     inner.appendChild(b)});
   box.appendChild(inner);
-  var text=caption(list[0].msg);
+  var text=title||caption(list[0].msg);
   if(text){var c=document.createElement('div');c.className='rs-cap';c.dir='auto';c.textContent=text;box.appendChild(c)}
   return box}
 function apply(){
   var items=Array.prototype.map.call(document.querySelectorAll('[my-message]'),read);
   var role={};
-  groups(items).forEach(function(g){var list=g.map(function(i){return items[i]});g.forEach(function(i,k){role[i]=k?'follow':list})});
+  var title={};
+  groups(items).forEach(function(g){var list=g.map(function(i){return items[i]});g.forEach(function(i,k){role[i]=k?'follow':list});
+    var t=titleOf(items,g);if(t>=0){role[t]='follow';title[g[0]]=String(items[t].msg.message).trim()}});
   items.forEach(function(x,i){
     var r=role[i],lead=Array.isArray(r),body=x.el.querySelector('.im_message_media'),old=x.el.querySelector('.rs-album');
-    var key=lead?r.map(function(y){return y.msg.mid+' '+y.thumbs+' '+caption(y.msg)}).join('|'):'';
+    var key=lead?r.map(function(y){return y.msg.mid+' '+y.thumbs+' '+caption(y.msg)}).join('|')+'#'+(title[i]||''):'';
     if(old&&(!lead||old.getAttribute('data-key')!==key)){old.parentNode.removeChild(old);old=null}
-    if(lead&&body&&!old){var box=build(r);box.setAttribute('data-key',key);body.parentNode.insertBefore(box,body.nextSibling)}
+    if(lead&&body&&!old){var box=build(r,title[i]);box.setAttribute('data-key',key);body.parentNode.insertBefore(box,body.nextSibling)}
     hide(body,lead);hide(x.el,r==='follow')})}
 var queued=false;
 function schedule(){if(queued)return;queued=true;setTimeout(function(){queued=false;try{apply()}catch(e){if(window.console)console.warn('rs-album',e)}},60)}
