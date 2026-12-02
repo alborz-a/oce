@@ -281,6 +281,16 @@ async def test_unread_counts_and_mark_read(session):
     assert next(r for r in await s.list_rooms(ALICE) if r["id"] == company.id)["unread"] == 0  # own messages
 
 
+async def test_dm_room_exposes_peer_read_at(session):
+    s = TeamChatService(session)
+    dm = await s.create_room("dm", "", [ALICE, BOB], ALICE)
+    await s.post_message(dm.id, ALICE, "hi", None, [], [])
+    row = next(r for r in await s.list_rooms(ALICE) if r["id"] == dm.id)
+    assert row["peer_read_at"] is None
+    await s.mark_read(dm.id, BOB)
+    assert next(r for r in await s.list_rooms(ALICE) if r["id"] == dm.id)["peer_read_at"] is not None
+
+
 async def test_edit_only_by_author(session):
     s = TeamChatService(session)
     company = await s.company_room()

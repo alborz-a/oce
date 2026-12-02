@@ -20,6 +20,7 @@ class RoomResponse(BaseModel):
     unread: int = 0
     last_message_at: datetime | None = None
     last_read_at: datetime | None = None
+    peer_read_at: datetime | None = None
     member_ids: list[uuid.UUID] = Field(default_factory=list)
 
 
