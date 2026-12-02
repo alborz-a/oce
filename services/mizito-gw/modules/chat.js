@@ -57,6 +57,7 @@ function message(m,idx){const ids=(m.document_ids||[]).filter(Boolean);
   if(ids.length){const t='ph-'+String(ids[0]).replace(/-/g,'');o.media={_:'messageMediaPhoto',caption:m.text||'',photo:{_id:t,id:t,name:'a.webp',photo_medium:{content:t,size:-1,w:800,h:800,content_key:t},photo_large:{content:t,size:-1,w:800,h:800,content_key:t}}}}
   if(ft){const t='mf-'+Buffer.from(ft[2]).toString('base64url');o.message='';o.media={_:'messageMediaDocument',caption:text,document:{_id:t,id:t,name:ft[1],size:fsize(ft[2]),mime_type:'',content:t,file_name:ft[1]}}}
   return o}
+async function markSeen(c,dialog){const r=await roomOf(c,dialog);if(r){const s=await load(c);const ids=[r.id].concat(r.kind==='dm'?s.rooms.filter(x=>x.kind==='dm'&&x.id!==r.id&&canonMap(c,s)[x.id]===r.id).map(x=>x.id):[]);await Promise.all(ids.map(i=>c.oce.post('/team-chat/rooms/'+i+'/read/',{}).catch(()=>{})));drop(c.oce.token,'chat');drop(c.oce.token,'dash')}}
 async function history(c,dialogId,offset,limit){const r=await roomOf(c,dialogId);if(!r)return [];
   const a=await messages(c,r);const off=Math.max(0,Number(offset)||0),lim=Math.max(1,Math.min(100,Number(limit)||15));
   // The client sends offset = items it already shows, and message() drops empty system rows, so page over the RENDERED list, not raw rows.
@@ -116,11 +117,11 @@ const routes={
  '/api/chat/getFullChat':async c=>{const r=await roomOf(c,c.b.dialog);if(!r)return {};const d=dialog(c,r,await load(c));d.messages_count=(await messages(c,r)).length;
   await enrichProject(c,r,d);
   return Object.assign({},d,{participants:d.members,participants_count:d.members.length,admins:d.group_admins||[]})},
- '/api/chat/getHistory':async c=>history(c,c.b.dialog,c.b.offset,c.b.limit||15),
+ '/api/chat/getHistory':async c=>{if(!(Number(c.b.offset)>0))await markSeen(c,c.b.dialog).catch(()=>{});return history(c,c.b.dialog,c.b.offset,c.b.limit||15)},
  '/api/chat/getMessages':async c=>{const r=await roomOf(c,c.b.dialog);if(!r)return [];const a=await messages(c,r);const mids=new Set(c.b.mids||[]);const hits=a.filter(m=>mids.has(hex(m.id)));const F=require('./files');await F.prefetch(c,hits);return peerRead(c,r,hits.flatMap((m,i)=>F.expand(m,i+1,message)).filter(Boolean))},
 // fixDialogs: client only waits for it, then switches workspace; nothing to repair in OCE
  '/api/chat/fixDialogs':async()=>({}),
- '/api/chat/seen':async c=>{const r=await roomOf(c,c.b.dialog);if(r){const s=await load(c);const ids=[r.id].concat(r.kind==='dm'?s.rooms.filter(x=>x.kind==='dm'&&x.id!==r.id&&canonMap(c,s)[x.id]===r.id).map(x=>x.id):[]);await Promise.all(ids.map(i=>c.oce.post('/team-chat/rooms/'+i+'/read/',{}).catch(()=>{})));drop(c.oce.token,'chat');drop(c.oce.token,'dash')}return {}},
+ '/api/chat/seen':async c=>{await markSeen(c,c.b.dialog);return {}},
  '/api/chat/send':async c=>{const r=await roomOf(c,c.b.dialog);if(!r)throw new Error('unknown dialog');
   const m=await c.oce.post('/team-chat/rooms/'+r.id+'/messages/',{text:c.b.message||'',reply_to_id:null,document_ids:[],mentions:[],metadata:echoMeta(c.b)});drop(c.oce.token,'msg:'+r.id);return echoTo(message(m),m.metadata)},
  // top search, chats part: OCE text search over every room the caller can read (company, project, group, direct). msg_index 0: the client asks getMessageIndex when a hit is opened.
