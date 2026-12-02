@@ -115,7 +115,7 @@ const routes={
  '/api/chat/getMessages':async c=>{const r=await roomOf(c,c.b.dialog);if(!r)return [];const a=await messages(c,r);const mids=new Set(c.b.mids||[]);const hits=a.filter(m=>mids.has(hex(m.id)));const F=require('./files');await F.prefetch(c,hits);return hits.flatMap((m,i)=>F.expand(m,i+1,message)).filter(Boolean)},
 // fixDialogs: client only waits for it, then switches workspace; nothing to repair in OCE
  '/api/chat/fixDialogs':async()=>({}),
- '/api/chat/seen':async c=>{const r=await roomOf(c,c.b.dialog);if(r)await c.oce.post('/team-chat/rooms/'+r.id+'/read/',{}).catch(()=>{});return {}},
+ '/api/chat/seen':async c=>{const r=await roomOf(c,c.b.dialog);if(r){const s=await load(c);const ids=[r.id].concat(r.kind==='dm'?s.rooms.filter(x=>x.kind==='dm'&&x.id!==r.id&&canonMap(c,s)[x.id]===r.id).map(x=>x.id):[]);await Promise.all(ids.map(i=>c.oce.post('/team-chat/rooms/'+i+'/read/',{}).catch(()=>{})));drop(c.oce.token,'chat');drop(c.oce.token,'dash')}return {}},
  '/api/chat/send':async c=>{const r=await roomOf(c,c.b.dialog);if(!r)throw new Error('unknown dialog');
   const m=await c.oce.post('/team-chat/rooms/'+r.id+'/messages/',{text:c.b.message||'',reply_to_id:null,document_ids:[],mentions:[],metadata:echoMeta(c.b)});drop(c.oce.token,'msg:'+r.id);return echoTo(message(m),m.metadata)},
  // top search, chats part: OCE text search over every room the caller can read (company, project, group, direct). msg_index 0: the client asks getMessageIndex when a hit is opened.
