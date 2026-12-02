@@ -57,6 +57,7 @@ function message(m,idx){const ids=(m.document_ids||[]).filter(Boolean);
   if(ids.length){const t='ph-'+String(ids[0]).replace(/-/g,'');o.media={_:'messageMediaPhoto',caption:m.text||'',photo:{_id:t,id:t,name:'a.webp',photo_medium:{content:t,size:-1,w:800,h:800,content_key:t},photo_large:{content:t,size:-1,w:800,h:800,content_key:t}}}}
   if(ft){const t='mf-'+Buffer.from(ft[2]).toString('base64url');o.message='';o.media={_:'messageMediaDocument',caption:text,document:{_id:t,id:t,name:ft[1],size:fsize(ft[2]),mime_type:'',content:t,file_name:ft[1]}}}
   return o}
+async function markSeen(c,dialog){const r=await roomOf(c,dialog);if(r){const s=await load(c);const ids=[r.id].concat(r.kind==='dm'?s.rooms.filter(x=>x.kind==='dm'&&x.id!==r.id&&canonMap(c,s)[x.id]===r.id).map(x=>x.id):[]);await Promise.all(ids.map(i=>c.oce.post('/team-chat/rooms/'+i+'/read/',{}).catch(()=>{})));drop(c.oce.token,'chat');drop(c.oce.token,'dash')}}
 async function history(c,dialogId,offset,limit){const r=await roomOf(c,dialogId);if(!r)return [];
   const a=await messages(c,r);const off=Math.max(0,Number(offset)||0),lim=Math.max(1,Math.min(100,Number(limit)||15));
   // The client sends offset = items it already shows, and message() drops empty system rows, so page over the RENDERED list, not raw rows.
@@ -64,7 +65,7 @@ async function history(c,dialogId,offset,limit){const r=await roomOf(c,dialogId)
   const R=cnt.reduce((x,y)=>x+y,0),hi=Math.max(0,R-off),lo=Math.max(0,hi-lim);
   const win=[];let pos=0;for(let i=0;i<a.length&&pos<hi;i++){if(pos+cnt[i]>lo)win.push([a[i],pos]);pos+=cnt[i]}
   const F=require('./files');await F.prefetch(c,win.map(x=>x[0]));
-  return win.flatMap(([m,p])=>F.expand(m,p+1,message).filter(Boolean).map((e,j)=>Object.assign(e,{msg_index:p+j+1,_pos:p+j}))).filter(e=>e._pos>=lo&&e._pos<hi).map(e=>{delete e._pos;return e}).reverse()}// client renders each getHistory page reversed: send newest first
+  return peerRead(c,r,win.flatMap(([m,p])=>F.expand(m,p+1,message).filter(Boolean).map((e,j)=>Object.assign(e,{msg_index:p+j+1,_pos:p+j}))).filter(e=>e._pos>=lo&&e._pos<hi).map(e=>{delete e._pos;return e}).reverse())}// client renders each getHistory page reversed: send newest first
 // whole room history, paged backwards with the `before` cursor (OCE page max 100), capped at 2000
 const raw=(c,r,max=60)=>memo(c.oce.token,'msg:'+r.id+(max===60?'':':'+max),10000,async()=>{let all=[],before=null;
   for(let i=0;i<max;i++){const l=await c.oce.get('/team-chat/rooms/'+r.id+'/messages/?limit=100'+(before?'&before='+before:''));const a=(Array.isArray(l)?l:(l.results||[])).slice().sort(byTime);
@@ -83,6 +84,11 @@ const messages=async(c,r)=>{let all=await raw(c,r);
 // cache per caller role (s is memoized per token): built only from rooms this caller may see
 function canonMap(c,s){const K=PR.isAdmin(c)?'_canonA':'_canonN';if(s[K])return s[K];const dms=PR.visibleRooms(c,s.rooms).filter(r=>r.kind==='dm').map(r=>({r,d:dialog(c,r,s)})).sort((a,b)=>(b.d.last_message_date||'').localeCompare(a.d.last_message_date||''));
   const seen={},map={};for(const x of dms){const k=x.d.peer_user;if(!k)continue;if(!seen[k])seen[k]=x.r.id;map[x.r.id]=seen[k]}return s[K]=map}
+// own DM messages the peer has read (OCE room peer_read_at, max over merged duplicate DM rooms): seen_count 1, seen true
+async function peerRead(c,r,list){if(r.kind!=='dm')return list;const s=await load(c),cm=canonMap(c,s);let t=0;
+  for(const x of s.rooms)if(x.kind==='dm'&&x.peer_read_at&&(x.id===r.id||cm[x.id]===r.id))t=Math.max(t,Date.parse(x.peer_read_at));
+  if(t)for(const o of list)if(o.from===c.me.hexId&&Date.parse(o.date)<=t){o.seen_count=1;o.seen=true}
+  return list}
 // numeric: localeCompare ranks '.' before '+', so '47.548+00:00' sorted before '47+00:00'
 const byTime=(x,y)=>(Date.parse(x.created_at)-Date.parse(y.created_at))||String(x.id).localeCompare(String(y.id));
 const roomOf=async(c,id)=>{const s=await load(c);const r=s.roomBy[id]||null;if(!r)return null;let out=r;if(r.kind==='dm'){const k=canonMap(c,s)[r.id];if(k&&k!==r.id){console.log('dm-dup remap',hex(r.id),'->',hex(k));out=s.rooms.find(x=>x.id===k)||r}}
@@ -111,11 +117,11 @@ const routes={
  '/api/chat/getFullChat':async c=>{const r=await roomOf(c,c.b.dialog);if(!r)return {};const d=dialog(c,r,await load(c));d.messages_count=(await messages(c,r)).length;
   await enrichProject(c,r,d);
   return Object.assign({},d,{participants:d.members,participants_count:d.members.length,admins:d.group_admins||[]})},
- '/api/chat/getHistory':async c=>history(c,c.b.dialog,c.b.offset,c.b.limit||15),
- '/api/chat/getMessages':async c=>{const r=await roomOf(c,c.b.dialog);if(!r)return [];const a=await messages(c,r);const mids=new Set(c.b.mids||[]);const hits=a.filter(m=>mids.has(hex(m.id)));const F=require('./files');await F.prefetch(c,hits);return hits.flatMap((m,i)=>F.expand(m,i+1,message)).filter(Boolean)},
+ '/api/chat/getHistory':async c=>{if(!(Number(c.b.offset)>0))await markSeen(c,c.b.dialog).catch(()=>{});return history(c,c.b.dialog,c.b.offset,c.b.limit||15)},
+ '/api/chat/getMessages':async c=>{const r=await roomOf(c,c.b.dialog);if(!r)return [];const a=await messages(c,r);const mids=new Set(c.b.mids||[]);const hits=a.filter(m=>mids.has(hex(m.id)));const F=require('./files');await F.prefetch(c,hits);return peerRead(c,r,hits.flatMap((m,i)=>F.expand(m,i+1,message)).filter(Boolean))},
 // fixDialogs: client only waits for it, then switches workspace; nothing to repair in OCE
  '/api/chat/fixDialogs':async()=>({}),
- '/api/chat/seen':async c=>{const r=await roomOf(c,c.b.dialog);if(r)await c.oce.post('/team-chat/rooms/'+r.id+'/read/',{}).catch(()=>{});return {}},
+ '/api/chat/seen':async c=>{await markSeen(c,c.b.dialog);return {}},
  '/api/chat/send':async c=>{const r=await roomOf(c,c.b.dialog);if(!r)throw new Error('unknown dialog');
   const m=await c.oce.post('/team-chat/rooms/'+r.id+'/messages/',{text:c.b.message||'',reply_to_id:null,document_ids:[],mentions:[],metadata:echoMeta(c.b)});drop(c.oce.token,'msg:'+r.id);return echoTo(message(m),m.metadata)},
  // top search, chats part: OCE text search over every room the caller can read (company, project, group, direct). msg_index 0: the client asks getMessageIndex when a hit is opened.
@@ -147,4 +153,4 @@ async function cdn(c,name){
 // document ids (dashless, lowercase) of messages in rooms hidden from this caller; /cdn ph-/dl- for these answer 404
 async function hiddenDocs(c){const s=await load(c),out=new Set();for(const r of s.rooms){if(!PR.hiddenId(c,r.id))continue;for(const m of await raw(c,r))for(const d of (m.document_ids||[]))out.add(String(d).replace(/-/g,'').toLowerCase())}return out}
 async function hiddenDoc(c,name){const m=/^(?:dl[-\/])?(?:ph-)?([0-9a-fA-F-]{32,36})$/.exec(String(name||''));if(!m)return false;return (await hiddenDocs(c)).has(m[1].replace(/-/g,'').toLowerCase())}
-module.exports={routes,cdn,load,message,messages,echoMeta,echoTo,canonMap,dialog,roomOf,hiddenDoc};
+module.exports={routes,cdn,load,message,messages,echoMeta,echoTo,canonMap,dialog,roomOf,hiddenDoc,peerRead};

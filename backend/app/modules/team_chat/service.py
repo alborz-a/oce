@@ -236,15 +236,18 @@ class TeamChatService:
         }
         out: list[dict[str, Any]] = []
         dm_other: dict[uuid.UUID, list[uuid.UUID]] = {}
+        dm_peer_read: dict[uuid.UUID, datetime | None] = {}
         for r in others:
             if r.kind == "dm":
-                dm_other[r.id] = [
-                    m.user_id
+                peers = [
+                    m
                     for m in (
                         await self.session.execute(select(ChatMember).where(ChatMember.room_id == r.id))
                     ).scalars()
                     if m.user_id != user_id
                 ]
+                dm_other[r.id] = [m.user_id for m in peers]
+                dm_peer_read[r.id] = peers[0].last_read_at if peers else None
         names = await self._names({u for v in dm_other.values() for u in v})
         for r in rooms:
             last_read_at = reads.get(r.id)
@@ -255,6 +258,7 @@ class TeamChatService:
             out.append({
                 "id": r.id, "kind": r.kind, "name": name, "project_id": r.project_id,
                 "unread": unread, "last_message_at": last, "last_read_at": last_read_at,
+                "peer_read_at": dm_peer_read.get(r.id),
             })
         return out
 
