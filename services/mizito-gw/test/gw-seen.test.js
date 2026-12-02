@@ -27,3 +27,10 @@ t.test('getHistory offset 20 does not mark read',async()=>{
   await routes['/api/chat/getHistory'](c).catch(()=>{});
   a.equal(posts.length,0);
 });
+t.test('roomOf resolves a dashed room uuid via hex id',async()=>{
+  const {roomOf}=require('../modules/chat');const {hex}=require('../lib/oce');
+  const tok='roomof-hex-token',uuid='1b2c3d4e-0000-4000-8000-000000000001',room={id:uuid,kind:'group'};
+  const fn=async()=>({rooms:[room],roomBy:{[hex(uuid)]:room},col:[],colBy:{}});
+  await memo(tok,'chat',60000,fn);
+  a.ok(await roomOf({oce:{token:tok}},hex(uuid)));
+});
