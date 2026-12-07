@@ -35,3 +35,10 @@ test('one text titles one album, the nearer one; the other falls back',()=>{
   assert.deepStrictEqual(titles(items,[[1,2],[4,5]]),[0,3]);
   assert.deepStrictEqual(titles([photo(0),photo(10),txt(100),photo(110),photo(120)],[[0,1],[3,4]]),[-1,2]);
 });
+test('files and mixed files plus photos group and take the title the same way',()=>{
+  const file=s=>({thumbs:null,file:'f'+s+'.pdf',msg:{from:'a',date:at(s),media:{caption:''}}});
+  assert.deepStrictEqual(groups([file(10),file(20)]),[[0,1]]);
+  assert.deepStrictEqual(groups([photo(10),file(20),photo(30)]),[[0,1,2]]);
+  assert.strictEqual(one([txt(0),file(10),photo(20)],[1,2]),0);
+  assert.strictEqual(one([file(10),file(20),txt(30)],[0,1]),2);
+});
