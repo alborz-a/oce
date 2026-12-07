@@ -80,3 +80,10 @@ describe('the renamed cache', () => {
     await expect(retireStaleCaches(refusing)).resolves.toEqual([]);
   });
 });
+
+describe('chat gateway pictures', () => {
+  it('leaves /_rs/ requests to the browser', () => {
+    const url = new URL('https://portal.example/_rs/cdn/mf-abc');
+    expect(isStaticAssetRequest({ url, request: { destination: 'image' }, sameOrigin: true })).toBe(false);
+  });
+});
