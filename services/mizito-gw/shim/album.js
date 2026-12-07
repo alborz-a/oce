@@ -16,14 +16,29 @@ function groups(items){
     if(run.length&&!joins(i))flush();
     run.push(i)}
   flush();return out}
-// A text message right after a run of captionless photos (same sender, within GAP) is the album title: index or -1.
-function titleOf(items,run){
-  var i=run[run.length-1]+1,x=items[i],m=x&&x.msg,a=items[run[0]].msg,l=items[run[run.length-1]].msg;
-  if(!m||x.thumbs||m.media||m.pending||m.reply_to||m.reply_to_mid||m.fwd_from||m.fwdFrom||m.needDate)return -1;
-  if(!String(m.message||'').trim()||m.from!==a.from||Math.abs(ms(m.date)-ms(l.date))>GAP)return -1;
-  for(var k=0;k<run.length;k++)if(caption(items[run[k]].msg))return -1;
-  return i}
-if(typeof module!=='undefined'&&module.exports){module.exports={groups:groups,titleOf:titleOf};return}
+// Album title = the same sender's last text before a captionless run, or first text after it, whichever is closer.
+// 5 min: in 11k old runs, nearer texts almost never had other messages in between; farther ones often did.
+var TITLE_GAP=300000;
+function side(items,run,d){
+  var edge=items[run[d<0?0:run.length-1]].msg;
+  for(var i=run[d<0?0:run.length-1]+d;items[i];i+=d){
+    var x=items[i],m=x.msg;
+    if(!m)continue;
+    var gap=(ms(m.date)-ms(edge.date))*d;
+    if(gap>TITLE_GAP)break;
+    if(m.from!==edge.from||x.thumbs||m.media||!String(m.message||'').trim())continue;
+    return m.pending||m.reply_to||m.reply_to_mid||m.fwd_from||m.fwdFrom?null:{i:i,gap:Math.abs(gap),d:d}}
+  return null}
+// -> per run the title's item index or -1; closest pairs first, one text titles one album only (tie: text after).
+function titles(items,runs){
+  var all=[],out=runs.map(function(){return -1}),used={};
+  runs.forEach(function(run,r){
+    if(run.some(function(i){return caption(items[i].msg)}))return;
+    [1,-1].forEach(function(d){var c=side(items,run,d);if(c){c.r=r;all.push(c)}})});
+  all.sort(function(a,b){return a.gap-b.gap||b.d-a.d});
+  all.forEach(function(c){if(out[c.r]<0&&!used[c.i]){out[c.r]=c.i;used[c.i]=1}});
+  return out}
+if(typeof module!=='undefined'&&module.exports){module.exports={groups:groups,titles:titles};return}
 
 // [right, top, rotation] per card, first picture at the back (right side: the app is RTL only)
 var FAN={2:[[0,0,5],[62,26,-4]],3:[[0,22,6],[48,2,-2],[96,16,-8]]};
@@ -67,14 +82,18 @@ function apply(){
   var items=Array.prototype.map.call(document.querySelectorAll('[my-message]'),read);
   var role={};
   var title={};
-  groups(items).forEach(function(g){var list=g.map(function(i){return items[i]});g.forEach(function(i,k){role[i]=k?'follow':list});
-    var t=titleOf(items,g);if(t>=0){role[t]='follow';title[g[0]]=String(items[t].msg.message).trim()}});
+  var runs=groups(items),found=titles(items,runs);
+  runs.forEach(function(g,n){var list=g.map(function(i){return items[i]});g.forEach(function(i,k){role[i]=k?'follow':list});
+    var t=found[n];if(t>=0){role[t]='follow';title[g[0]]=String(items[t].msg.message).trim()}});
   items.forEach(function(x,i){
     var r=role[i],lead=Array.isArray(r),body=x.el.querySelector('.im_message_media'),old=x.el.querySelector('.rs-album');
     var key=lead?r.map(function(y){return y.msg.mid+' '+y.thumbs+' '+caption(y.msg)}).join('|')+'#'+(title[i]||''):'';
     if(old&&(!lead||old.getAttribute('data-key')!==key)){old.parentNode.removeChild(old);old=null}
     if(lead&&body&&!old){var box=build(r,title[i]);box.setAttribute('data-key',key);body.parentNode.insertBefore(box,body.nextSibling)}
-    hide(body,lead);hide(x.el,r==='follow')})}
+    // a hidden title can be the first message of its day: keep the date line the app put inside it
+    var sep=x.el.querySelector('.date-separator');
+    if(sep)Array.prototype.forEach.call(sep.parentNode.children,function(c){if(c!==sep)hide(c,r==='follow')});
+    hide(body,lead);hide(x.el,r==='follow'&&!sep)})}
 var queued=false;
 function schedule(){if(queued)return;queued=true;setTimeout(function(){queued=false;try{apply()}catch(e){if(window.console)console.warn('rs-album',e)}},60)}
 document.addEventListener('DOMContentLoaded',function(){
