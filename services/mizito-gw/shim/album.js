@@ -62,7 +62,8 @@ var CSS='.rs-album{position:relative;direction:rtl;width:264px;max-width:100%;ma
 // Imported pictures are redirected to S3. The app loads pictures with a CORS fetch, which that redirect refuses,
 // so a plain <img> (cookie auth) draws them, and a click opens the same address instead of the app's viewer.
 function direct(media,img,url){
-  if(!img.getAttribute('src')){img.style.objectFit='cover';img.setAttribute('src',url)}
+  // some imported pictures have no record in OCE and answer 404: those fall back to a file row
+  if(!img.getAttribute('src')){img.style.objectFit='cover';img.onerror=function(){media.rsBroken=1;img.alt='تصویر در دسترس نیست';schedule()};img.setAttribute('src',url)}
   if(media.rsOpen)return;media.rsOpen=1;
   media.addEventListener('click',function(e){e.preventDefault();e.stopImmediatePropagation();window.open(url,'_blank','noopener')},true)}
 function read(el){
@@ -73,7 +74,8 @@ function read(el){
     if(name&&!AUDIO.test(name)&&!/^audio/.test(d.mime_type||''))file=name}
   else{var img=media&&media.querySelector('img'),id=m&&m.media&&m.media.photo&&String(m.media.photo._id);
     if(img&&/^mf-/.test(id))direct(media,img,'cdn/'+id);
-    src=(img&&img.getAttribute('src'))||null}
+    if(media&&media.rsBroken)file=String(m.media.photo.name||'')||null;
+    else src=(img&&img.getAttribute('src'))||null}
   return {el:el,msg:m,media:media,thumbs:src,file:file}}
 function hide(el,on){if(!el)return;if(on){if(el.style.display!=='none'){el.style.display='none';el.setAttribute('data-rs-hidden','1')}}
   else if(el.getAttribute('data-rs-hidden')){el.style.display='';el.removeAttribute('data-rs-hidden')}}
