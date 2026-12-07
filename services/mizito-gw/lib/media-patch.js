@@ -1,5 +1,6 @@
 // Client patches for the caption rule (files in every non-DM chat): the served uploader had no caption box for multi send,
 // auto-sent picked files before a caption could be typed, and swallowed the gateway's {error} answer.
+const {MSG}=require('./caption');
 const rsOk="function(s){var t=String(s||'').replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ').replace(/[\\p{Extended_Pictographic}\\p{Emoji_Modifier}\\u200c\\u200d\\ufe0f]/gu,' ').trim();return t.split(/\\s+/).filter(Boolean).length>=2&&t.replace(/\\s/g,'').length>=8}";
 const JS=[
   ['safeExtendObject(e,{file:d,multi:!0,showCaption:!0}),o.showUploader(a,e)','safeExtendObject(e,{file:d,multi:!0,showCaption:!0,rsNeed:!!(b.dialog&&b.dialog.is_group)}),o.showUploader(a,e)'],
@@ -14,11 +15,13 @@ const JS=[
 const HTML=[
   ['ng-show="previews.length === 1\n              && showCaption','ng-show="(previews.length === 1 || rsNeed)\n              && showCaption'],
   ['ng-disabled="uploading || !previews.length">','ng-disabled="uploading || !previews.length || rsMissing()">'],
+  // say why Send is grey, otherwise users think files cannot be sent at all; third item = only in the uploader template
+  ['<md-dialog-actions','<div ng-show="previews.length && rsMissing()" role="alert" style="padding:8px 16px;color:#c62828;text-align:right;direction:rtl">'+MSG+'</div><md-dialog-actions','rsMissing()'],
 ];
 // The templates live in the bundle's own $templateCache loop, not in views/*.html: rewrite them as they are put.
 const PUT=/e\.put\("views\/"\+k\+"\?v=([\w.\-]+)", h\)/;
-const html=h=>HTML.reduce((x,[f,t])=>x.split(f).join(t),String(h).replace(/\r\n/g,'\n'));
+const html=h=>HTML.reduce((x,[f,t,only])=>only&&!x.includes(only)?x:x.split(f).join(t),String(h).replace(/\r\n/g,'\n'));
 function patch(s){if(typeof s!=='string'||!s.includes('b.showCaption=!!d'))return s;
   for(const [f,t] of JS)s=s.split(f).join(t);
-  return s.replace(PUT,(m,v)=>'e.put("views/"+k+"?v='+v+'", '+JSON.stringify(HTML)+'.reduce(function(x,r){return x.split(r[0]).join(r[1])},String(h).replace(/\\r\\n/g,"\\n")))')}
+  return s.replace(PUT,(m,v)=>'e.put("views/"+k+"?v='+v+'", '+JSON.stringify(HTML)+'.reduce(function(x,r){return r[2]&&x.indexOf(r[2])<0?x:x.split(r[0]).join(r[1])},String(h).replace(/\\r\\n/g,"\\n")))')}
 module.exports={patch,html,JS,HTML,PUT};
