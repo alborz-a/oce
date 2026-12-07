@@ -60,6 +60,7 @@ from app.dependencies import (
 )
 from app.modules.users.schemas import (
     AdminUserCreate,
+    MemberInviteRequest,
     APIKeyCreate,
     APIKeyCreatedResponse,
     APIKeyResponse,
@@ -698,6 +699,7 @@ class AdminResetLinkResponse(BaseModel):
 
     url: str
     expires_at: datetime
+    user_id: uuid.UUID | None = None
 
 
 @router.post(
@@ -785,6 +787,7 @@ async def get_me(
         **UserResponse.model_validate(user).model_dump(),
         permissions=permissions,
         restricted_mode=is_restricted_mode(user),
+        can_invite=has_invite_right(user),
     )
 
 
@@ -833,6 +836,13 @@ def _metadata_with_job_title(base: dict | None, title: str | None) -> dict:
     reg["job_title"] = (title or "").strip()
     merged["registration"] = reg
     return merged
+
+
+def has_invite_right(user: Any) -> bool:
+    """Per-user module access ``users = full`` (set by a system admin; self-service PATCH cannot write it)."""
+    access = (getattr(user, "metadata_", None) or {}).get("module_access")
+    entry = access.get("users") if isinstance(access, dict) else None
+    return isinstance(entry, dict) and entry.get("access") == "full"
 
 
 @router.patch("/me/", response_model=UserResponse)
@@ -1792,6 +1802,45 @@ async def admin_create_user(
     """
     user = await service.admin_create(data)
     return UserResponse.model_validate(user)
+
+
+@router.post("/invite-member/", response_model=AdminResetLinkResponse, status_code=201)
+async def invite_member(
+    data: MemberInviteRequest,
+    payload: CurrentUserPayload,
+    session: SessionDep,
+    settings: SettingsDep,
+    request: Request,
+    service: UserService = Depends(_get_service),
+) -> AdminResetLinkResponse:
+    """System admin or workspace manager: add an editor (or viewer for a guest) and return a set-password link.
+
+    Narrower than ``users.create``: the caller picks no role, no password and cannot
+    touch an existing account.
+    """
+    from app.core.audit import audit_log
+    from app.modules.users.service import create_reset_token
+
+    caller = await service.get_user(uuid.UUID(str(payload.get("sub"))))
+    if not caller.is_active or not (caller.role == "admin" or has_invite_right(caller)):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You cannot add members")
+    user = await service.invite_member(data, invited_by=str(caller.id))
+    lifetime_minutes = 30 * 24 * 60
+    token = create_reset_token(user, settings, lifetime_minutes=lifetime_minutes)
+    await audit_log(
+        session,
+        action="member_invited",
+        entity_type="user",
+        entity_id=str(user.id),
+        user_id=str(caller.id),
+        ip_address=client_identifier(request),
+        details={"role": user.role},
+    )
+    return AdminResetLinkResponse(
+        url=f"{settings.resolved_frontend_url}/auth/reset?token={token}",
+        expires_at=datetime.now(UTC) + timedelta(minutes=lifetime_minutes),
+        user_id=user.id,
+    )
 
 
 @router.get(

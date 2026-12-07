@@ -374,6 +374,22 @@ class UserAdminUpdate(BaseModel):
         return out
 
 
+class MemberInviteRequest(BaseModel):
+    """Workspace manager adds a colleague (Mizito invite form). The role is never chosen by the caller."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    full_name: str = Field(..., min_length=1, max_length=255)
+    # E-mail or Iranian mobile number; the new user logs in with it.
+    identifier: str = Field(..., min_length=3, max_length=255)
+    is_guest: bool = False
+
+    @field_validator("full_name")
+    @classmethod
+    def _sanitize_full_name(cls, v: str) -> str:
+        return _sanitize_name(v)
+
+
 class UserResponse(BaseModel):
     """User in API responses."""
 
@@ -405,6 +421,8 @@ class UserMeResponse(UserResponse):
     # Restricted project-user mode: the UI shows only the user's project pages,
     # tasks, photos and documents. Display hint only; the API keeps its own checks.
     restricted_mode: bool = False
+    # Narrow "add members" right: module access users=full (set by a system admin).
+    can_invite: bool = False
 
 
 class UserPreferencesUpdate(BaseModel):

@@ -70,5 +70,5 @@ module.exports={HIDE_SEL,brand,brandStatic,neutralLinks,manifest,indexHtml,c_js,
     w.workspaces=[{_id:WID,title:c.label,active:true}];
     Object.assign(w,{wallpaper:'back-pattern',plan_upgrade_need:false,plan_is_demo:false,plan_ds_near_ex:false,plan_ds_ex:false,plan_storage_almost_full:false,remain_days:3650});
     {const OD=require('../lib/owner-dash');if(OD.on(c)){const ws=OD.snap('dash-workspaces',null);if(ws&&ws.length)w.workspaces=ws.map((x,i)=>({_id:i?x._id:WID,title:x.title,active:!i}));w.access_workspace_role_names=true;}}
-    w.access_admin=w.access_owner=c.isManager;return w},
+    w.access_owner=c.isManager;w.access_admin=c.isManager||!!(c.me.raw&&c.me.raw.can_invite);return w},
 }};
