@@ -38,7 +38,7 @@ function titles(items,runs){
   all.sort(function(a,b){return a.gap-b.gap||b.d-a.d});
   all.forEach(function(c){if(out[c.r]<0&&!used[c.i]){out[c.r]=c.i;used[c.i]=1}});
   return out}
-if(typeof module!=='undefined'&&module.exports){module.exports={groups:groups,titles:titles};return}
+if(typeof module!=='undefined'&&module.exports){module.exports={groups:groups,titles:titles,retry:retry};return}
 
 // voice notes keep their own player, so they never join an album
 var AUDIO=/\.(ogg|oga|opus|mp3|m4a|wav|aac|amr)$/i;
@@ -61,9 +61,13 @@ var CSS='.rs-album{position:relative;direction:rtl;width:264px;max-width:100%;ma
 
 // Imported pictures are redirected to S3. The app loads pictures with a CORS fetch, which that redirect refuses,
 // so a plain <img> (cookie auth) draws them, and a click opens the same address instead of the app's viewer.
+// one retry before giving up: a single dropped request must not turn a picture into a file row
+function retry(img,url,fail){img.onerror=function(){
+  if(img.rsRetried){if(fail)fail();return}
+  img.rsRetried=1;setTimeout(function(){img.removeAttribute('src');img.setAttribute('src',url)},1500)}}
 function direct(media,img,url){
   // some imported pictures have no record in OCE and answer 404: those fall back to a file row
-  if(!img.getAttribute('src')){img.style.objectFit='cover';img.onerror=function(){media.rsBroken=1;img.alt='تصویر در دسترس نیست';schedule()};img.setAttribute('src',url)}
+  if(!img.getAttribute('src')){img.style.objectFit='cover';retry(img,url,function(){media.rsBroken=1;img.alt='تصویر در دسترس نیست';schedule()});img.setAttribute('src',url)}
   if(media.rsOpen)return;media.rsOpen=1;
   media.addEventListener('click',function(e){e.preventDefault();e.stopImmediatePropagation();window.open(url,'_blank','noopener')},true)}
 function read(el){
@@ -86,7 +90,7 @@ function build(list,title){
   pics.slice(0,4).forEach(function(x,i){
     var b=document.createElement('button'),img=document.createElement('img');
     b.type='button';b.setAttribute('aria-label','نمایش عکس '+(i+1).toLocaleString('fa-IR')+' از '+n.toLocaleString('fa-IR'));
-    img.src=x.thumbs;img.alt='';img.loading='lazy';b.appendChild(img);
+    retry(img,x.thumbs);img.src=x.thumbs;img.alt='';img.loading='lazy';b.appendChild(img);
     if(stack){var p=FAN[n][i];b.style.cssText='right:'+(p[0]+6)+'px;top:'+(p[1]+6)+'px;transform:rotate('+p[2]+'deg);z-index:'+(i+1)}
     if(x.media.hasAttribute('my-message-video')){var play=document.createElement('span');play.className='rs-play';play.textContent='▶';b.appendChild(play)}
     if(i===3&&n>4){var more=document.createElement('span');more.className='rs-more';more.dir='ltr';more.textContent='+'+(n-4).toLocaleString('fa-IR');b.appendChild(more)}

@@ -42,3 +42,15 @@ test('files and mixed files plus photos group and take the title the same way',(
   assert.strictEqual(one([txt(0),file(10),photo(20)],[1,2]),0);
   assert.strictEqual(one([file(10),file(20),txt(30)],[0,1]),2);
 });
+
+require('node:test')('a failed picture is retried once, then falls back', (t) => {
+  const assert = require('node:assert');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const set = [], img = { removeAttribute() {}, setAttribute: (k, v) => set.push(v) };
+  let failed = 0;
+  require('../shim/album.js').retry(img, 'u', () => failed++);
+  img.onerror(); t.mock.timers.tick(1500);
+  assert.deepStrictEqual([set, failed], [['u'], 0]);
+  img.onerror();
+  assert.strictEqual(failed, 1);
+});
