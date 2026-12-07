@@ -59,13 +59,21 @@ var CSS='.rs-album{position:relative;direction:rtl;width:264px;max-width:100%;ma
 '.rs-bare{background:transparent!important;box-shadow:none!important}'+
 '.rs-album .rs-cap{margin-top:6px;white-space:pre-wrap;word-break:break-word}';
 
+// Imported pictures are redirected to S3. The app loads pictures with a CORS fetch, which that redirect refuses,
+// so a plain <img> (cookie auth) draws them, and a click opens the same address instead of the app's viewer.
+function direct(media,img,url){
+  if(!img.getAttribute('src')){img.style.objectFit='cover';img.setAttribute('src',url)}
+  if(media.rsOpen)return;media.rsOpen=1;
+  media.addEventListener('click',function(e){e.preventDefault();e.stopImmediatePropagation();window.open(url,'_blank','noopener')},true)}
 function read(el){
   var s=window.angular&&window.angular.element(el).scope(),m=s&&s.historyMessage;
   var media=el.querySelector('[my-message-photo],[my-message-video],[my-message-document]'),file=null,src=null;
   if(media&&media.hasAttribute('my-message-document')){
     var d=m&&m.media&&m.media.document,name=d&&String(d.file_name||d.name||'');
     if(name&&!AUDIO.test(name)&&!/^audio/.test(d.mime_type||''))file=name}
-  else{var img=media&&media.querySelector('img');src=(img&&img.getAttribute('src'))||null}
+  else{var img=media&&media.querySelector('img'),id=m&&m.media&&m.media.photo&&String(m.media.photo._id);
+    if(img&&/^mf-/.test(id))direct(media,img,'cdn/'+id);
+    src=(img&&img.getAttribute('src'))||null}
   return {el:el,msg:m,media:media,thumbs:src,file:file}}
 function hide(el,on){if(!el)return;if(on){if(el.style.display!=='none'){el.style.display='none';el.setAttribute('data-rs-hidden','1')}}
   else if(el.getAttribute('data-rs-hidden')){el.style.display='';el.removeAttribute('data-rs-hidden')}}
