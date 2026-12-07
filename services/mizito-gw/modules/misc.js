@@ -13,6 +13,13 @@ const routes={
  '/api/workspace/setWorkspaceSettings':async c=>{const P=require('../lib/perms');if(!P.canEdit(c))throw new Error('forbidden');P.setSetting(c.b&&c.b.title,c.b&&c.b.value);return {}},
  '/api/workspace/updateUserPermission':async c=>{const P=require('../lib/perms');if(!P.canEdit(c))throw new Error('forbidden');P.setAccess(c.b.user,c.b.permission,!!c.b.access);return {}},
  // client: plans list (empty = no plan rows; highest-plan loop skipped)
+ // Mizito invite form -> OCE. OCE decides who may invite and which role the new account gets.
+ '/api/workspace/inviteMember':async c=>{const no=m=>({success:false,message:m});
+  try{const r=await c.oce.post('/users/invite-member/',{full_name:String(c.b.name||''),identifier:String(c.b.email_phone||''),is_guest:!!c.b.is_guest});
+   require('../lib/cache').drop(c.oce.token,'chat');
+   return {success:true,user:{_id:c.hex(r.user_id)},message:'کاربر ساخته شد. این پیوند یک‌بارمصرف را برای او بفرستید تا رمز بگذارد (۳۰ روز اعتبار دارد). سپس با همان ایمیل یا شمارهٔ همراه وارد می‌شود:\n'+r.url}}
+  catch(e){const m=/ (403|409|422)$/.exec(e.message);if(!m)throw e;
+   return no({403:'اجازهٔ افزودن کاربر ندارید.',409:'این ایمیل یا شمارهٔ همراه قبلاً ثبت شده است.',422:'نام و ایمیل یا شمارهٔ همراه معتبر وارد کنید.'}[m[1]])}},
  '/api/workspace/getPlans':k([]),
  // client: monitor customers list is an array (angular.forEach then a.customers = d)
  '/api/monitor/customers':R.guard('customers',[]),

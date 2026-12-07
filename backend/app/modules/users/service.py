@@ -19,6 +19,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import bcrypt
+from email_validator import EmailNotValidError, validate_email
 from fastapi import BackgroundTasks, HTTPException, status
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -47,6 +48,7 @@ from app.modules.users.repository import (
 )
 from app.modules.users.schemas import (
     AdminUserCreate,
+    MemberInviteRequest,
     APIKeyCreate,
     APIKeyCreatedResponse,
     ChangePasswordRequest,
@@ -603,6 +605,53 @@ class UserService:
             user.email,
             data.role,
             data.is_active,
+        )
+        return user
+
+    async def invite_member(self, data: MemberInviteRequest, *, invited_by: str) -> User:
+        """Create a staff (editor) or guest (viewer) account with an unusable random password.
+
+        Raises 422 for a bad identifier, 409 if the e-mail or mobile is already taken.
+        """
+        from app.core.mobile import normalize_mobile
+
+        mobile = normalize_mobile(data.identifier)
+        if mobile:
+            email = f"{mobile}@invite.royalstars.co"
+        else:
+            try:
+                email = validate_email(data.identifier, check_deliverability=False).normalized.lower()
+            except EmailNotValidError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="Enter an e-mail address or an Iranian mobile number",
+                ) from exc
+        if await self.user_repo.email_exists(email) or (mobile and await self.user_repo.get_by_mobile(mobile)):
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Already registered")
+        user = User(
+            email=email,
+            mobile=mobile,
+            hashed_password=hash_password(secrets.token_urlsafe(32)),
+            full_name=data.full_name,
+            role="viewer" if data.is_guest else "editor",
+            locale="fa",
+            is_active=True,
+            metadata_={
+                "registration": {"created_by": "invite", "invited_by": invited_by},
+                "restricted_project_mode": True,
+            },
+        )
+        user = await self.user_repo.create(user)
+        await _safe_publish(
+            "users.user.created",
+            {
+                "user_id": str(user.id),
+                "email": user.email,
+                "role": user.role,
+                "is_active": True,
+                "registration_mode": "invite",
+            },
+            source_module="oe_users",
         )
         return user
 
