@@ -39,7 +39,7 @@ const routes={
  '/api/monitor/user':k({}),'/api/monitor/workspace':R.guard('workspace',{}),'/api/monitor/projectsSummary':R.guard('projects_summary',{summaries:[]}),'/api/monitor/minutes':k([]),
  '/api/monitor/chart/tasksAssigned':k({labels:[],values:[],all_count:0,user:{labels:[],values:[],all_count:0},total:{labels:[],values:[],all_count:0}}),
  '/api/payment/getReportDetails':k([]),
- '/api/chat/setTyping':k(true),'/api/feedback/checkRequireParticipant':k({require:false}),'/api/dashboard/checkWhatsNew':k({count:0,message:null}),
+ '/api/chat/setTyping':k(true),'/api/workspace/sendContactUsage':k({}),'/api/feedback/checkRequireParticipant':k({require:false}),'/api/dashboard/checkWhatsNew':k({count:0,message:null}),
  '/api/dashboard/getAllBadges':async c=>[{workspace_id:c.WID,chat:0,inbox:0,task:0}],
  '/api/support/clientOnlineHistory':k([]),
 };
