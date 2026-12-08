@@ -35,7 +35,7 @@ async function enrichProject(c,r,d){if(r.kind!=='project'||!r.project_id)return 
 const OD=require('../lib/owner-dash');
 const AVD=process.env.MIZITO_DATA_DIR?require('path').join(process.env.MIZITO_DATA_DIR,'avatars'):'';
 const avFile=h=>{if(!AVD)return null;const f=require('path').join(AVD,h+'.jpg');return require('fs').existsSync(f)?f:null};
-function mizUser(c,u){const p=(u.full_name||'?').trim().split(/\s+/);const o=c.J(c.T.user);if(OD.on(c)){const w=OD.workStatus(u.full_name);if(w.last_working_on_title)o.work_status=w}const rn=(u.job_title||'').trim()||OD.roleName(u.full_name);if(rn)o.workspace_role_name=rn;o._id=hex(u.id);o.first_name=p[0];o.last_name=p.slice(1).join(' ');
+function mizUser(c,u){const p=(u.full_name||'?').trim().split(/\s+/);const o=c.J(c.T.user);if(c.isManager&&hex(u.id)===c.me.hexId)o.role=1; // workspace admin flag for the caller's own row (frontend e.isAdmin = role 1)if(OD.on(c)){const w=OD.workStatus(u.full_name);if(w.last_working_on_title)o.work_status=w}const rn=(u.job_title||'').trim()||OD.roleName(u.full_name);if(rn)o.workspace_role_name=rn;o._id=hex(u.id);o.first_name=p[0];o.last_name=p.slice(1).join(' ');
   if(u.avatar_url||avFile(hex(u.id))||(OD.on(c)&&OD.photoFile(u.full_name))){const t='av-'+hex(u.id);o.photo={_id:hex(u.id),name:'a.webp',photo_medium:{content:t,size:-1,w:173,h:173,content_key:t},photo_large:{content:t,size:-1,w:173,h:173,content_key:t}}}else delete o.photo;
   o.email='';o.phone='';o.username=u.full_name||'?';o.deleted=false;o.workspace_id=WID;return o}
 // Mizito service rows arrive as text '[رویداد: messageActionX]' (imported) or empty text. Map to Farsi; unknown/empty -> hidden (null).
@@ -103,6 +103,13 @@ function oneDmPerPeer(list){const seen=new Set();return list.filter(d=>{if(d.is_
 const tagOk=v=>typeof v==='number'?Number.isFinite(v):(typeof v==='string'&&v.length>0&&v.length<=64);
 const echoMeta=b=>{b=b||{};return tagOk(b.randomId)&&tagOk(b.local)?{cl:{rid:b.randomId,local:b.local}}:{}};
 const echoTo=(o,meta)=>{const t=meta&&meta.cl;if(o&&t&&tagOk(t.rid)&&tagOk(t.local)){o.randomId=t.rid;o.local=t.local}return o};
+// group settings member actions: project rooms only. OCE decides who may change members; its errors reach the client (403 -> forbidden).
+const MP=r=>'/projects/'+r.project_id+'/members/';
+const oce403=e=>{if(/ 403$/.test(e.message))throw new Error('forbidden');throw e};
+async function memberRoom(c){const r=await roomOf(c,c.b.dialog);if(!r)throw new Error('unknown dialog');if(r.kind!=='project'||!r.project_id)throw new Error('member change not supported for this room');return r}
+async function memberId(c,r){const h=String(c.b.user||'');if(h===c.me.hexId)return c.me.id;const u=(await load(c)).colBy[h];if(u)return u.id;
+  const m=(await require('./projects').members(c,r.project_id)).find(x=>hex(x.user_id)===h);if(m)return m.user_id;throw new Error('user not found')}
+const changed=(c,r)=>{drop(c.oce.token,'pm:'+r.project_id);drop(c.oce.token,'chat');return {}};
 const routes={
  // org mode: admin or manager sets a member's سمت سازمانی = OCE job_title (PATCH /users/{id}/job-title); Mizito sends {user_id (hex24), workspaceRoleName}
  '/api/workspace/updateWorkspaceRoleName':async c=>{if(!c.me||!['admin','manager'].includes(c.me.role))throw new Error('forbidden');const s=await load(c),u=s.col.find(x=>hex(x.id)===c.b.user_id);if(!u)throw new Error('user not found');await c.oce.call('PATCH','/users/'+u.id+'/job-title',{job_title:String(c.b.workspaceRoleName||'').trim()});require('../lib/cache').drop(c.oce.token,'chat');return {}},
@@ -118,7 +125,16 @@ const routes={
  '/api/chat/getChatView':async c=>{const r=await roomOf(c,c.b.dialog);if(!r)return {};const d=dialog(c,r,await load(c));await enrichProject(c,r,d);d.messages_count=(await messages(c,r)).length;d.seen=[{user:c.me.hexId,seen_count:d.messages_count}];return d},
  '/api/chat/getFullChat':async c=>{const r=await roomOf(c,c.b.dialog);if(!r)return {};const d=dialog(c,r,await load(c));d.messages_count=(await messages(c,r)).length;
   await enrichProject(c,r,d);
-  return Object.assign({},d,{participants:d.members,participants_count:d.members.length,admins:d.group_admins||[]})},
+  // settings: the client's group dialog does r.settings.not_mute=!r.settings.mute, so a missing object threw and showed 0 members
+  return Object.assign({},d,{settings:d.settings||{mute:false},participants:d.members,participants_count:d.members.length,admins:d.group_admins||[]})},
+ '/api/chat/inviteUser':async c=>{const r=await memberRoom(c),u=await memberId(c,r);await c.oce.post(MP(r),{user_id:u,role:'member'}).catch(oce403);return changed(c,r)},
+ '/api/chat/deleteUser':async c=>{const r=await memberRoom(c),u=await memberId(c,r);await c.oce.call('DELETE',MP(r)+u).catch(oce403);return changed(c,r)},
+ // admin = project_manager, else member. Remove then re-add; if the re-add fails, put the previous role back.
+ '/api/chat/setAdmin':async c=>{const r=await memberRoom(c),u=await memberId(c,r),prev=(await require('./projects').members(c,r.project_id)).find(m=>hex(m.user_id)===hex(u));
+  if(prev&&prev.role==='owner')throw new Error('forbidden');
+  if(prev)await c.oce.call('DELETE',MP(r)+u).catch(oce403);
+  await c.oce.post(MP(r),{user_id:u,role:c.b.isAdmin===true?'project_manager':'member'}).catch(async e=>{if(prev)await c.oce.post(MP(r),{user_id:u,role:prev.role}).catch(()=>{});oce403(e)});
+  return changed(c,r)},
  '/api/chat/getHistory':async c=>{if(!(Number(c.b.offset)>0))await markSeen(c,c.b.dialog).catch(()=>{});return history(c,c.b.dialog,c.b.offset,c.b.limit||15)},
  '/api/chat/getMessages':async c=>{const r=await roomOf(c,c.b.dialog);if(!r)return [];const a=await messages(c,r);const mids=new Set(c.b.mids||[]);const hits=a.filter(m=>mids.has(hex(m.id)));const F=require('./files');await Promise.all([F.prefetch(c,hits)]);return peerRead(c,r,hits.flatMap((m,i)=>F.expand(m,i+1,message)).filter(Boolean))},
 // fixDialogs: client only waits for it, then switches workspace; nothing to repair in OCE

@@ -4,7 +4,8 @@ const COLORS=['blue','green','red','orange','purple','teal'];
 const ADMIN=['owner','lead','project_manager'];
 const {memo}=require('../lib/cache');const OD=require('../lib/owner-dash');
 const {groupLabel,groupsOf,coverFields,coverPhoto}=require('../lib/project-meta');const {hasCoverFile}=require('../lib/cover-store');
-async function members(c,pid){return memo(c.oce.token,'pm:'+pid,60000,async()=>{try{const m=await c.oce.get('/projects/'+pid+'/members/');return Array.isArray(m)?m:[]}catch(e){return []}},900000)}
+// a failed fetch is not cached: memo drops a rejected entry, so only this call gets []
+async function members(c,pid){return memo(c.oce.token,'pm:'+pid,60000,()=>c.oce.get('/projects/'+pid+'/members/').then(m=>Array.isArray(m)?m:[]),900000).catch(()=>[])}
 async function list(c){const arr=await memo(c.oce.token,'projects',15000,()=>c.oce.pages('/projects/',200,2000),600000);
   const s=await chat.load(c);const roomOf={};s.rooms.forEach(r=>{if(r.project_id&&!require('../lib/private-rooms').hiddenId(c,r.id))roomOf[hex(r.project_id)]=hex(r.id)});
   const act=arr.filter(p=>p.status!=='archived');const ms=await Promise.all(act.map(p=>members(c,p.id)));return act.map((p,i)=>{const o=c.J(c.T.project);o._id=hex(p.id);o.title=p.name;o.owner=p.owner_id?hex(p.owner_id):c.me.hexId;o.color=COLORS[i%6];
