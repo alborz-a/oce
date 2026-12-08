@@ -1,5 +1,5 @@
 const test=require('node:test'),assert=require('node:assert');
-const {groups,titleOf}=require('../shim/album.js');
+const {groups,titles}=require('../shim/album.js');
 const at=s=>new Date(Date.UTC(2026,0,1,10,0,s)).toISOString();
 const photo=(s,o={})=>({thumbs:'u'+s,msg:Object.assign({from:'a',date:at(s),media:{caption:''}},o)});
 
@@ -15,11 +15,42 @@ test('breaks on sender, time gap, new caption, date line, reply, non-photo, pend
     photo(1,{reply_to:'x'}),{msg:{from:'a',date:at(1)},thumbs:null},photo(1,{pending:true})])
     assert.deepStrictEqual(groups([photo(0),second]),[]);
 });
-test('text right after captionless photos becomes the album title',()=>{
-  const txt=(s,o={})=>({thumbs:null,msg:Object.assign({from:'a',date:at(s),message:'عنوان'},o)});
-  const items=[photo(0),photo(10),txt(20)];
-  assert.strictEqual(titleOf(items,[0,1]),2);
-  for(const t of [txt(20,{from:'b'}),txt(200),txt(20,{message:' '}),txt(20,{reply_to:'x'}),txt(20,{media:{}})])
-    assert.strictEqual(titleOf([photo(0),photo(10),t],[0,1]),-1);
-  assert.strictEqual(titleOf([photo(0,{media:{caption:'x'}}),photo(10,{media:{caption:'x'}}),txt(20)],[0,1]),-1);
+const txt=(s,o={})=>({thumbs:null,msg:Object.assign({from:'a',date:at(s),message:'عنوان'},o)});
+const one=(items,run)=>titles(items,[run])[0];
+test('title is the closest text of the sender, before or after',()=>{
+  assert.strictEqual(one([photo(0),photo(10),txt(20)],[0,1]),2);
+  assert.strictEqual(one([txt(0),photo(30),photo(40)],[1,2]),0);
+  assert.strictEqual(one([txt(0),photo(100),photo(110),txt(120)],[1,2]),3);
+  assert.strictEqual(one([txt(90),photo(100),photo(110),txt(200)],[1,2]),0);
+  assert.strictEqual(one([txt(0),txt(5,{from:'b'}),photo(30),photo(40)],[2,3]),0);
+});
+test('no title: too far, other sender, empty, reply, media, captioned run',()=>{
+  for(const t of [txt(400),txt(20,{from:'b'}),txt(20,{message:' '}),txt(20,{reply_to:'x'}),txt(20,{media:{}})])
+    assert.strictEqual(one([photo(0),photo(10),t],[0,1]),-1);
+  const c={media:{caption:'x'}};
+  assert.strictEqual(one([photo(0,c),photo(10,c),txt(20)],[0,1]),-1);
+});
+test('one text titles one album, the nearer one; the other falls back',()=>{
+  const items=[txt(0),photo(10),photo(20),txt(100),photo(110),photo(120)];
+  assert.deepStrictEqual(titles(items,[[1,2],[4,5]]),[0,3]);
+  assert.deepStrictEqual(titles([photo(0),photo(10),txt(100),photo(110),photo(120)],[[0,1],[3,4]]),[-1,2]);
+});
+test('files and mixed files plus photos group and take the title the same way',()=>{
+  const file=s=>({thumbs:null,file:'f'+s+'.pdf',msg:{from:'a',date:at(s),media:{caption:''}}});
+  assert.deepStrictEqual(groups([file(10),file(20)]),[[0,1]]);
+  assert.deepStrictEqual(groups([photo(10),file(20),photo(30)]),[[0,1,2]]);
+  assert.strictEqual(one([txt(0),file(10),photo(20)],[1,2]),0);
+  assert.strictEqual(one([file(10),file(20),txt(30)],[0,1]),2);
+});
+
+require('node:test')('a failed picture is retried once, then falls back', (t) => {
+  const assert = require('node:assert');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const set = [], img = { removeAttribute() {}, setAttribute: (k, v) => set.push(v) };
+  let failed = 0;
+  require('../shim/album.js').retry(img, 'u', () => failed++);
+  img.onerror(); t.mock.timers.tick(1500);
+  assert.deepStrictEqual([set, failed], [['u'], 0]);
+  img.onerror();
+  assert.strictEqual(failed, 1);
 });

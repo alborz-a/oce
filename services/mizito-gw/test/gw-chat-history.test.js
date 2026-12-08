@@ -26,3 +26,12 @@ test('null avatar_url -> no avatar route result (caller serves placeholder)',asy
   const r=await cdn(mk('tokAvNull',null),AV);
   assert.equal(r,null);
 });
+
+require('node:test')('imported file without caption is served as a document, not dropped',()=>{
+  const m=require('../modules/chat').message({id:'a',room_id:'b',created_at:0,text:'[فایل: x.pdf] mizito/general/x.pdf',document_ids:[]},0);
+  require('node:assert').strictEqual(m&&m.media.document.file_name,'x.pdf');
+});
+require('node:test')('imported picture is served as a photo, HEIC stays a document',()=>{
+  const k=n=>require('../modules/chat').message({id:'a',room_id:'b',created_at:0,text:'[فایل: '+n+'] mizito/general/'+n,document_ids:[]},0).media._;
+  require('node:assert').deepStrictEqual([k('a.JPG'),k('a.png'),k('a.heic')],['messageMediaPhoto','messageMediaPhoto','messageMediaDocument']);
+});

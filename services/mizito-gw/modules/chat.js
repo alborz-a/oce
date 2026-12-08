@@ -52,10 +52,12 @@ function message(m,idx){const ids=(m.document_ids||[]).filter(Boolean);
   const ev=svcEvent(m.text);let text=m.text||'';
   const ft=!ids.length?FTAG.exec(text):null;if(ft)text=text.replace(FTAG,'').trim();
   if(ev!==null){text=SVC_TEXT[ev.ev]||'';if(!text&&!ids.length)return null;if(text&&ev.pre)text=ev.pre+'\n'+text}
-  else if(!text&&!ids.length)return null;
+  else if(!text&&!ids.length&&!ft)return null; // a file row without caption is not empty
   const o={_id:hex(m.id),_:'message',dialog:hex(m.room_id),from:m.author_id?hex(m.author_id):'',message:text,date:new Date(m.created_at).toISOString(),msg_index:idx||0,workspace_id:WID,seen:[]};
   if(ids.length){const t='ph-'+String(ids[0]).replace(/-/g,'');o.media={_:'messageMediaPhoto',caption:m.text||'',photo:{_id:t,id:t,name:'a.webp',photo_medium:{content:t,size:-1,w:800,h:800,content_key:t},photo_large:{content:t,size:-1,w:800,h:800,content_key:t}}}}
-  if(ft){const t='mf-'+Buffer.from(ft[2]).toString('base64url');o.message='';o.media={_:'messageMediaDocument',caption:text,document:{_id:t,id:t,name:ft[1],size:fsize(ft[2]),mime_type:'',content:t,file_name:ft[1]}}}
+  // imported pictures show as photos (HEIC stays a file: browsers other than Safari cannot draw it)
+  if(ft&&/\.(jpe?g|png|webp|gif)$/i.test(ft[2].trim())){const t='mf-'+Buffer.from(ft[2]).toString('base64url'),p={content:t,size:-1,w:800,h:800,content_key:t};o.message='';o.media={_:'messageMediaPhoto',caption:text,photo:{_id:t,id:t,name:ft[1],photo_medium:p,photo_large:p}}}
+  else if(ft){const t='mf-'+Buffer.from(ft[2]).toString('base64url');o.message='';o.media={_:'messageMediaDocument',caption:text,document:{_id:t,id:t,name:ft[1],size:idx?fsize(ft[2]):0,mime_type:'',content:t,file_name:ft[1]}}}
   return o}
 async function markSeen(c,dialog){const r=await roomOf(c,dialog);if(r){const s=await load(c);const ids=[r.id].concat(r.kind==='dm'?s.rooms.filter(x=>x.kind==='dm'&&x.id!==r.id&&canonMap(c,s)[x.id]===r.id).map(x=>x.id):[]);await Promise.all(ids.map(i=>c.oce.post('/team-chat/rooms/'+i+'/read/',{}).catch(()=>{})));drop(c.oce.token,'chat');drop(c.oce.token,'dash')}}
 async function history(c,dialogId,offset,limit){const r=await roomOf(c,dialogId);if(!r)return [];
