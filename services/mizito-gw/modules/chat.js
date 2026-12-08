@@ -45,7 +45,7 @@ const svcEvent=t=>{const x=/^(?:([^\n]*)\n)?\s*\[رویداد:\s*([^\]\n]*?)\s*\
 // deleted Mizito sender (no OCE account): display-only user so letters keep the sender's name
 function delUser(c,n){const LS=require('../lib/letter-senders');const p=n.trim().split(/\s+/);const o=c.J(c.T.user);o._id=LS.idOf(n);o.first_name=p[0];o.last_name=p.slice(1).join(' ');delete o.photo;if(OD.on(c)){const rn=OD.roleName(n);if(rn)o.workspace_role_name=rn}if(OD.on(c)&&OD.photoFile(n)){const t='av-'+o._id;o.photo={_id:o._id,name:'a.webp',photo_medium:{content:t,size:-1,w:173,h:173,content_key:t},photo_large:{content:t,size:-1,w:173,h:173,content_key:t}}}o.email='';o.phone='';o.username=n;o.deleted=true;o.workspace_id=WID;return o}
 // importer writes imported files as text `[فایل: <name>] mizito/general/chats/...`: serve them as a document attachment
-const FS=require('../lib/fsize'); // sizes come from the bucket mount: warm() them before rendering
+const FS=require('../lib/fsize'); // sizes come from a local index, never from the bucket mount
 const PIC=/\.(jpe?g|png|webp|gif)$/i;
 const FTAG=/\[فایل: (.+?)\] (mizito\/[^\n]+)/;
 function message(m,idx){const ids=(m.document_ids||[]).filter(Boolean);
@@ -66,9 +66,8 @@ async function history(c,dialogId,offset,limit){const r=await roomOf(c,dialogId)
   const cnt=a.map(m=>message(m,0)?Math.max(1,(m.document_ids||[]).filter(Boolean).length):0);
   const R=cnt.reduce((x,y)=>x+y,0),hi=Math.max(0,R-off),lo=Math.max(0,hi-lim);
   const win=[];let pos=0;for(let i=0;i<a.length&&pos<hi;i++){if(pos+cnt[i]>lo)win.push([a[i],pos]);pos+=cnt[i]}
-  const F=require('./files');await Promise.all([F.prefetch(c,win.map(x=>x[0])),warmSizes(win.map(x=>x[0]))]);
+  const F=require('./files');await Promise.all([F.prefetch(c,win.map(x=>x[0]))]);
   return peerRead(c,r,win.flatMap(([m,p])=>F.expand(m,p+1,message).filter(Boolean).map((e,j)=>Object.assign(e,{msg_index:p+j+1,_pos:p+j}))).filter(e=>e._pos>=lo&&e._pos<hi).map(e=>{delete e._pos;return e}).reverse())}// client renders each getHistory page reversed: send newest first
-const warmSizes=ms=>FS.warm(ms.map(m=>FTAG.exec(m.text||'')).filter(f=>f&&!PIC.test(f[2].trim())).map(f=>f[2])); // pictures need no size
 // whole room history, paged backwards with the `before` cursor (OCE page max 100), capped at 2000
 const raw=(c,r,max=60)=>memo(c.oce.token,'msg:'+r.id+(max===60?'':':'+max),10000,async()=>{let all=[],before=null;
   for(let i=0;i<max;i++){const l=await c.oce.get('/team-chat/rooms/'+r.id+'/messages/?limit=100'+(before?'&before='+before:''));const a=(Array.isArray(l)?l:(l.results||[])).slice().sort(byTime);
@@ -121,7 +120,7 @@ const routes={
   await enrichProject(c,r,d);
   return Object.assign({},d,{participants:d.members,participants_count:d.members.length,admins:d.group_admins||[]})},
  '/api/chat/getHistory':async c=>{if(!(Number(c.b.offset)>0))await markSeen(c,c.b.dialog).catch(()=>{});return history(c,c.b.dialog,c.b.offset,c.b.limit||15)},
- '/api/chat/getMessages':async c=>{const r=await roomOf(c,c.b.dialog);if(!r)return [];const a=await messages(c,r);const mids=new Set(c.b.mids||[]);const hits=a.filter(m=>mids.has(hex(m.id)));const F=require('./files');await Promise.all([F.prefetch(c,hits),warmSizes(hits)]);return peerRead(c,r,hits.flatMap((m,i)=>F.expand(m,i+1,message)).filter(Boolean))},
+ '/api/chat/getMessages':async c=>{const r=await roomOf(c,c.b.dialog);if(!r)return [];const a=await messages(c,r);const mids=new Set(c.b.mids||[]);const hits=a.filter(m=>mids.has(hex(m.id)));const F=require('./files');await Promise.all([F.prefetch(c,hits)]);return peerRead(c,r,hits.flatMap((m,i)=>F.expand(m,i+1,message)).filter(Boolean))},
 // fixDialogs: client only waits for it, then switches workspace; nothing to repair in OCE
  '/api/chat/fixDialogs':async()=>({}),
  '/api/chat/seen':async c=>{await markSeen(c,c.b.dialog);return {}},
