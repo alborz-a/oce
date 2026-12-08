@@ -8,6 +8,7 @@ const mgr={me:{id:'aaaa'},isManager:true},emp={me:{id:'bbbb'},isManager:false};
 test('notes only for owner; customers/charts only for managers',async()=>{
   assert.equal((await routes['/api/notes/getAll'](mgr)).length,1);assert.deepEqual(await routes['/api/notes/getAll'](emp),[]);
   assert.equal((await routes['/api/monitor/customers'](mgr)).length,1);assert.deepEqual(await routes['/api/monitor/customers'](emp),[]);
-  assert.deepEqual((await routes['/api/monitor/chart/tasksDone'](mgr)).values,[1]);assert.deepEqual((await routes['/api/monitor/chart/tasksDone'](emp)).values,[]);
-  assert.deepEqual(await routes['/api/monitor/workspace'](mgr),{});
+  // task charts and counters are live OCE now (lib/mon-tasks.js): stored files must not reach a non-manager
+  assert.deepEqual((await routes['/api/monitor/chart/tasksDone'](emp)).values,[]);
+  assert.deepEqual(await routes['/api/monitor/workspace'](emp),{});
 });
