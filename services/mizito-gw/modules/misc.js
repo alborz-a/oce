@@ -43,7 +43,7 @@ const routes={
  // client: deal and payment lists/statistics are arrays (angular.forEach / direct return)
  '/api/deal/getAll':k([]),'/api/deal/getReportStatistics':R.guard('deal_stats',[]),'/api/payment/getReportStatistics':R.guard('payment_stats',[]),'/api/payment/getAllPayments':k([]),
  // monitor user page: profile object; minutes list; tasksAssigned chart has labels/values plus user and total sub-charts (b.user.values, b.total.values)
- '/api/monitor/user':k({}),'/api/monitor/workspace':R.guard('workspace',{}),'/api/monitor/projectsSummary':R.guard('projects_summary',{summaries:[]}),'/api/monitor/minutes':k([]),
+ '/api/monitor/user':k({}),'/api/monitor/workspace':c=>require('../lib/mon-tasks').workspace(c),'/api/monitor/projectsSummary':async c=>c.isManager?require('./projects').routes['/api/projects/allSummary'](c):{summaries:[]},'/api/monitor/minutes':k([]),
  '/api/monitor/chart/tasksAssigned':k({labels:[],values:[],all_count:0,user:{labels:[],values:[],all_count:0},total:{labels:[],values:[],all_count:0}}),
  '/api/payment/getReportDetails':k([]),
  '/api/chat/setTyping':k(true),'/api/workspace/sendContactUsage':k({}),'/api/feedback/checkRequireParticipant':k({require:false}),'/api/dashboard/checkWhatsNew':k({count:0,message:null}),
@@ -51,6 +51,8 @@ const routes={
  '/api/support/clientOnlineHistory':k([]),
 };
 // monitoring charts: stored snapshots of old Mizito (manager only), empty shape otherwise
-for(const [ep,f] of [['chatMessages','chatMessages'],['inboxMessages','inboxMessages'],['tasksCreated','tasksCreated'],['tasksDone','tasksDone'],['customers','customers_chart'],['notes','notes_chart']])
+for(const [ep,f] of [['chatMessages','chatMessages'],['inboxMessages','inboxMessages'],['customers','customers_chart'],['notes','notes_chart']])
   routes['/api/monitor/chart/'+ep]=R.guard('chart_'+f,{labels:[],values:[]});
+// task charts: live OCE, not the stored files
+routes['/api/monitor/chart/tasksCreated']=c=>require('../lib/mon-tasks').chart(c,false);routes['/api/monitor/chart/tasksDone']=c=>require('../lib/mon-tasks').chart(c,true);
 module.exports={routes};

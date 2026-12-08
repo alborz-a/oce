@@ -20,4 +20,7 @@ async function memo(token,name,ttl,fn,stale){
   if(M.size>=MAX){for(const [x,v] of M)if(v.exp<=now&&!v.busy)M.delete(x);while(M.size>=MAX)M.delete(M.keys().next().value)}
   const e=start(k,fn,ttl);M.set(k,e);return e.p}
 const drop=(token,name)=>M.delete(hk(token)+':'+name);
-module.exports={memo,drop,bind};
+const dropAll=name=>{for(const k of M.keys())if(k.endsWith(':'+name))M.delete(k)};
+// every name starting with prefix (e.g. 'pstats:' for each project)
+const dropPrefix=p=>{for(const k of M.keys())if(k.includes(':'+p))M.delete(k)};
+module.exports={memo,drop,dropAll,dropPrefix,bind};
