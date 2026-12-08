@@ -104,3 +104,36 @@ async def test_chat_file_url_member_200_non_member_and_unmapped_404(
         )
     assert unmapped.value.status_code == 404
     assert len(backend.calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_chat_file_url_imported_document_member_200_non_member_404(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A non-picture chat file is an imported Document row with the same file_path; the same access check applies."""
+    from app.modules.documents.models import Document
+    from app.modules.projects.models import Project
+    from app.modules.teams.models import Team, TeamMembership
+    from app.modules.users.models import User
+
+    backend = _Backend()
+    monkeypatch.setattr(object_store, "_imported_s3", lambda: backend)
+
+    for uid, name in ((OWNER_ID, "owner"), (MEMBER_ID, "member"), (OUTSIDER_ID, "outsider")):
+        db.add(User(id=uid, email=f"{name}@x.co", hashed_password="x", full_name=name, role="editor"))
+    await db.flush()
+    team_id = uuid.uuid4()
+    db.add(Project(id=PROJECT_ID, name="p", owner_id=OWNER_ID))
+    db.add(Team(id=team_id, project_id=PROJECT_ID, name="team"))
+    db.add(TeamMembership(team_id=team_id, user_id=MEMBER_ID))
+    db.add(Document(project_id=PROJECT_ID, name="x.pdf", file_path=PHOTO_PATH, mime_type="application/pdf"))
+    await db.flush()
+
+    with pytest.raises(HTTPException) as outsider:
+        await documents_router.chat_file_url(user_id=str(OUTSIDER_ID), session=db, key=KEY)
+    assert outsider.value.status_code == 404
+    assert backend.calls == []
+
+    res = await documents_router.chat_file_url(user_id=str(MEMBER_ID), session=db, key=KEY)
+    assert res.url is not None
+    assert backend.calls == ["general/chats/aa11/files/bb22__x.jpg"]
