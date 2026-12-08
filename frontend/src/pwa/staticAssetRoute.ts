@@ -49,6 +49,8 @@ export interface StaticAssetMatch {
  */
 export const isStaticAssetRequest = ({ url, request, sameOrigin }: StaticAssetMatch): boolean => {
   if (!sameOrigin) return false;
+  // /_rs/ pictures redirect to S3; a worker fetch() of them is refused by connect-src
+  if (url.pathname.startsWith('/_rs/')) return false;
   if (url.pathname.startsWith('/api/')) return false;
   if (request.destination === 'worker') return false;
   return request.destination === 'font' || request.destination === 'image' || /\/assets\//.test(url.pathname);
