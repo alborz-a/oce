@@ -49,3 +49,10 @@ async def test_bad_or_taken_identifier_is_refused(identifier: str, taken: bool, 
 def test_role_cannot_be_chosen() -> None:
     with pytest.raises(ValueError, match="role"):
         MemberInviteRequest(full_name="a", identifier="a@royalstars.co", role="admin")
+
+
+def test_restricted_mode_lets_the_invite_call_through():
+    from app.core.restricted_mode import is_path_allowed
+
+    assert is_path_allowed("POST", "/api/v1/users/invite-member/")
+    assert not is_path_allowed("GET", "/api/v1/users/invite-member/")
