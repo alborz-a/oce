@@ -20,7 +20,7 @@ HIDE_SEL.push('.support-chat-panel','.dashboard_online_support','.welcome-messag
 if(OLD)HIDE_SEL.splice(0,HIDE_SEL.length,'.license','.buy_workspace_alert','.buy-plan-btn','.support-btn','.header_support_btn','.support-chat-panel','.dashboard_online_support','.welcome-message'); // owner 2026-11-26: plan-renewal banner/button and support buttons stay hidden even in old-UI mode
 const HIDE_CSS=HIDE_SEL.join(',')+'{display:none!important}';
 // splash: loader keeps app background, no logo, no text, no dots (ng-hide still hides the box after boot)
-const LOADER_CSS='.loader{padding:0!important;background:#fff!important}.loader *{display:none!important}';
+const LOADER_CSS='.loader{padding:0!important;background:#fff!important}.loader *{display:none!important}md-dialog .md-dialog-content-body{overflow-wrap:anywhere}';
 const GW_VER=require('../package.json').version||'1.4.0';
 const GW_DISP='RSD-'+GW_VER.split('.').slice(0,2).join('.');
 const SHIM=fs.readFileSync(path.join(__dirname,'..','shim','boot.js'),'utf8').replace('__OCE_LOGIN__',OCE_LOGIN).replace('__OLD_UI__',OLD?'1':'').replace('__OLD_BRAND__',OLDB?'1':'').replace('__BASE__',SECTION).replace('__GW_VER__',GW_VER).replace('__GW_DISP__',GW_DISP).replace('__HIDE_SEL__',HIDE_SEL.join(',').replace(/'/g,"\\'"))
