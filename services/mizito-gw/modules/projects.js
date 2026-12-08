@@ -22,9 +22,10 @@ async function stats(c,pid){return memo(c.oce.token,'pstats:'+pid,30000,async()=
 async function counts(c,raw){const ks=await Promise.all(raw.map(p=>stats(c,p.id)));const per={};raw.forEach((p,i)=>{per[hex(p.id)]=ks[i]});return per}
 const routes={
  '/api/projects/getList':async c=>{const p=await list(c);return {projects:p,project_status:p.map((x,i)=>({project_id:x._id,order:i}))}},
-// chatSummary: client reads counters after a chat; gateway has no per-chat task counts yet, so zero values (no 404)
- '/api/projects/chatSummary':async()=>({me_completed:0,others_completed:0,me_completed_count:0,others_completed_count:0,me_remain_count:0}),
- '/api/projects/getListAdmin':async c=>list(c),
+// chatSummary: per-chat task counters, same live OCE counts as allSummary; project from body.project or the room's project, zeros when unknown
+ '/api/projects/chatSummary':async c=>{const z={me_completed:0,others_completed:0,me_completed_count:0,others_completed_count:0,me_remain_count:0};const raw=await listRaw(c);let p=raw.find(x=>hex(x.id)===String(c.b.project||''));
+  if(!p&&c.b.dialog){const rm=(await chat.load(c)).roomBy[String(c.b.dialog)];if(rm&&rm.project_id)p=raw.find(x=>x.id===rm.project_id)}
+  if(!p)return z;const k=await stats(c,p.id),m=k.me||ZM;const oc=Math.max(0,k.c-m.c);return {me_completed:m.c,others_completed:oc,me_completed_count:m.c,others_completed_count:oc,me_remain_count:m.n-m.c}}, '/api/projects/getListAdmin':async c=>list(c),
  '/api/projects/allSummary':async c=>{const t=c.J(c.T.summary),s0=t.summaries[0]||{};const raw=await listRaw(c);const [p,per]=await Promise.all([list(c),counts(c,raw.filter(x=>x.status!=='archived'))]);
   t.summaries=p.map(pr=>{const o=c.J(s0),k=per[pr._id]||{n:0,c:0,me:ZM},m=k.me||ZM;Object.keys(o).forEach(x=>{if(typeof o[x]==='number')o[x]=0});
    o.project=pr._id;o.name=pr.title;o.project_title=pr.title;o.total_tasks=o.total_tasks_count=k.n;o.others_completed=o.others_completed_count=Math.max(0,k.c-m.c);
