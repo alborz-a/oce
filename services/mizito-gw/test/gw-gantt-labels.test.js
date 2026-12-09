@@ -19,4 +19,5 @@ test('manager sees the gantt tab and the dated tasks; others do not',async()=>{
   const u=ctx(pr,{project:id},false);
   assert.deepEqual((await P.list(u))[0].gantt_viewers,[]);
   assert.equal((await P.routes['/api/projects/getGanttData'](u)).error,'forbidden');
+  assert.equal(await P.canGantt(u,id),null);
 });

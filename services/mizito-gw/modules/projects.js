@@ -21,6 +21,8 @@ let SEM=0;const SEMQ=[];const slot=()=>SEM<4?(SEM++,Promise.resolve()):new Promi
 // per-project task lists are heavy for OCE: at most 4 at once so the small boot lists (projects, members, rooms) are never starved
 async function stats(c,pid){return memo(c.oce.token,'pstats:'+pid,30000,async()=>{await slot();try{const L=await c.oce.pages('/tasks/?project_id='+pid,500,20000);const k=progressCounts(L);return {n:k.n,c:k.c,p:k.p,me:mineCounts(c,L),all:tally(filterSynthetic(L))}}catch(e){console.warn('projects: tasks list failed for project '+pid+' status '+((e&&(e.status||e.statusCode))||'none'));return {n:0,c:0,p:0,me:ZM}}finally{free()}},900000)}
 async function counts(c,raw){const ks=await Promise.all(raw.map(p=>stats(c,p.id)));const per={};raw.forEach((p,i)=>{per[hex(p.id)]=ks[i]});return per}
+// whole-team task view: managers and project admins only; returns the project, else null
+async function canGantt(c,h){const p=(await list(c)).find(x=>x._id===String(h));return p&&(c.isManager||p.members_admin.includes(c.me.hexId))?p:null}
 const routes={
  '/api/projects/getList':async c=>{const p=await list(c);return {projects:p,project_status:p.map((x,i)=>({project_id:x._id,order:i}))}},
 // chatSummary: per-chat task counters, same live OCE counts as allSummary; project from body.project or the room's project, zeros when unknown
@@ -44,8 +46,8 @@ const routes={
    return {labels:all,label_status:all.map((l,i)=>({label_id:l._id,order:i}))}},
  '/api/projects/get':async c=>{const id=String(c.b.projectId||c.b.project||c.b._id||'');return (await list(c)).find(x=>x._id===id)||{}},
  // deferred: phases/links need OCE schedule data, so every dated open task sits in the root group (-1). Managers and project admins only.
- '/api/projects/getGanttData':async c=>{const id=String(c.b.project||'');const p=(await list(c)).find(x=>x._id===id);if(!p||!(c.isManager||p.members_admin.includes(c.me.hexId)))return {groups:[],links:[],error:'forbidden'};
+ '/api/projects/getGanttData':async c=>{const id=String(c.b.project||'');const p=await canGantt(c,id);if(!p)return {groups:[],links:[],error:'forbidden'};
   const ids=(await require('./tasks').projectOpen(c,id)).filter(k=>k.due_date).map(k=>hex(k.id));return {groups:[{_id:-1,title:p.title,task_ids:ids},{_id:99999,title:null,task_ids:[]}],links:[]}},
 };
 const listRaw=c=>memo(c.oce.token,'projects',15000,()=>c.oce.pages('/projects/',200,2000),600000);
-module.exports={routes,list,members,ADMIN,listRaw};
+module.exports={canGantt,routes,list,members,ADMIN,listRaw};
