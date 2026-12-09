@@ -5,9 +5,12 @@ const {hex}=require('../lib/oce');
 const PR=require('../lib/private-rooms');
 const {memo,drop}=require('../lib/cache');
 const load=c=>memo(c.oce.token,'chat',15000,()=>loadFresh(c),120000);
+// people outside the caller's colleague list (invite picker, new private chats) come from the recipients list
+const everyone=c=>c.oce.get('/correspondence/recipients/?limit=500').then(a=>Array.isArray(a)?a:a.items||[]).catch(()=>[]);
 async function loadFresh(c){
   const [rooms,col]=await Promise.all([c.oce.get('/team-chat/rooms/'),c.oce.get('/team-chat/colleagues/')]);
-  return {rooms,col,at:Date.now(),roomBy:Object.fromEntries(rooms.map(r=>[hex(r.id),r])),colBy:Object.fromEntries(col.map(u=>[hex(u.id),u]))}}
+  const known=new Set(col.map(u=>u.full_name)),extra=rooms.some(r=>r.kind==='dm'&&!known.has(r.name))?await everyone(c):[];
+  return {rooms,col,extra,at:Date.now(),roomBy:Object.fromEntries(rooms.map(r=>[hex(r.id),r])),colBy:Object.fromEntries(col.map(u=>[hex(u.id),u]))}}
 const COMPANY_TITLE=process.env.MIZITO_COMPANY_TITLE||'شرکت ساختمانی رویال استار';
 // MIZITO_COMPANY_MEMBERS: comma list of OCE user uuids = old Mizito workspace members (empty = every visible colleague)
 const COMPANY_MEMBERS=(process.env.MIZITO_COMPANY_MEMBERS||'').split(',').map(x=>hex(x.trim())).filter(Boolean);
@@ -19,7 +22,7 @@ function dialog(c,r,s){const mem=(r.member_ids||[]).map(hex);
     for(const u of s.col){const h=hex(u.id);if((!only||only.has(h))&&!mem.includes(h))mem.push(h)}
     if(only)for(const h of only)if(!mem.includes(h))mem.push(h)}if(!mem.includes(c.me.hexId))mem.push(c.me.hexId);
   // OCE returns empty member_ids for DMs and puts the peer's name in r.name: resolve the peer from the caller's colleagues.
-  if(r.kind==='dm'&&s&&!mem.some(x=>x!==c.me.hexId)){const p=s.col.find(u=>u.full_name===r.name);if(p)mem.push(hex(p.id))}
+  if(r.kind==='dm'&&s&&!mem.some(x=>x!==c.me.hexId)){const p=s.col.find(u=>u.full_name===r.name)||(s.extra||[]).find(u=>u.full_name===r.name);if(p)mem.push(hex(p.id))}
   const d={_id:hex(r.id),is_group:r.kind!=='dm',is_public_group:r.kind==='company',is_customer_entity:false,unread_count:(OD.on(c)&&process.env.MIZITO_OWNER_ZERO_UNREAD==='1'&&r.kind==='dm')?0:(Number(r.unread)||0),history_unread_count:0,
     messages_count:0,last_message_date:c.iso(r.last_message_at||r.created_at),pinned_messages:[],seen:[{user:c.me.hexId,seen_count:0}],labels:[],kicked:false,deleted:false,members:mem,group_admins:[],bots:[],meetings:[],tags:[]};
   if(r.kind==='dm')d.peer_user=mem.find(x=>x!==c.me.hexId)||c.me.hexId;
@@ -37,7 +40,8 @@ const AVD=process.env.MIZITO_DATA_DIR?require('path').join(process.env.MIZITO_DA
 const avFile=h=>{if(!AVD)return null;const f=require('path').join(AVD,h+'.jpg');return require('fs').existsSync(f)?f:null};
 function mizUser(c,u){const p=(u.full_name||'?').trim().split(/\s+/);const o=c.J(c.T.user);if(c.isManager&&hex(u.id)===c.me.hexId)o.role=1; /* workspace admin flag for the caller's own row (frontend e.isAdmin = role 1) */if(OD.on(c)){const w=OD.workStatus(u.full_name);if(w.last_working_on_title)o.work_status=w}const rn=(u.job_title||'').trim()||OD.roleName(u.full_name);if(rn)o.workspace_role_name=rn;o._id=hex(u.id);o.first_name=p[0];o.last_name=p.slice(1).join(' ');
   if(u.avatar_url||avFile(hex(u.id))||(OD.on(c)&&OD.photoFile(u.full_name))){const t='av-'+hex(u.id);o.photo={_id:hex(u.id),name:'a.webp',photo_medium:{content:t,size:-1,w:173,h:173,content_key:t},photo_large:{content:t,size:-1,w:173,h:173,content_key:t}}}else delete o.photo;
-  o.email='';o.phone='';o.username=u.full_name||'?';o.deleted=false;o.workspace_id=WID;return o}
+  o.email='';o.phone='';o.username=u.full_name||'?';o.deleted=/^کاربر آزمایشی/.test(o.username)&&o._id!==c.me.hexId; // standing test accounts stay out of pickers and lists
+  o.workspace_id=WID;return o}
 // Mizito service rows arrive as text '[رویداد: messageActionX]' (imported) or empty text. Map to Farsi; unknown/empty -> hidden (null).
 const SVC_TEXT={messageActionChatCreate:'گروه ساخته شد',messageActionChatAddUser:'عضو جدید اضافه شد',messageActionChatDeleteUser:'عضو حذف شد',messageActionChatEditPhoto:'تصویر گروه تغییر کرد',messageActionChatEditTitle:'عنوان گروه تغییر کرد'};
 // imported rows: optional first line '«actor» — date', tag on the last line
@@ -108,7 +112,8 @@ const MP=r=>'/projects/'+r.project_id+'/members/';
 const oce403=e=>{if(/ 403$/.test(e.message))throw new Error('forbidden');throw e};
 async function memberRoom(c){const r=await roomOf(c,c.b.dialog);if(!r)throw new Error('unknown dialog');if(r.kind!=='project'||!r.project_id)throw new Error('member change not supported for this room');return r}
 async function memberId(c,r){const h=String(c.b.user||'');if(h===c.me.hexId)return c.me.id;const u=(await load(c)).colBy[h];if(u)return u.id;
-  const m=(await require('./projects').members(c,r.project_id)).find(x=>hex(x.user_id)===h);if(m)return m.user_id;throw new Error('user not found')}
+  const m=(await require('./projects').members(c,r.project_id)).find(x=>hex(x.user_id)===h);if(m)return m.user_id;
+  const x=(await everyone(c)).find(x=>hex(x.id)===h);if(x)return x.id;throw new Error('user not found')}
 const changed=(c,r)=>{drop(c.oce.token,'pm:'+r.project_id);drop(c.oce.token,'chat');return {}};
 const routes={
  // org mode: admin or manager sets a member's سمت سازمانی = OCE job_title (PATCH /users/{id}/job-title); Mizito sends {user_id (hex24), workspaceRoleName}
@@ -137,7 +142,7 @@ const routes={
   return changed(c,r)},
  // start a private chat: OCE returns the existing DM or makes one. Group creation (no `user`) is not handled here.
  '/api/chat/createDialog':async c=>{const h=String(c.b.user||'');if(!h||h===c.me.hexId)throw new Error('private chat needs another user');const s=await load(c);
-  const u=s.colBy[h]||await c.oce.get('/correspondence/recipients/?limit=500').then(a=>(Array.isArray(a)?a:a.items||[]).find(x=>hex(x.id)===h));if(!u)throw new Error('user not found');
+  const u=s.colBy[h]||(await everyone(c)).find(x=>hex(x.id)===h);if(!u)throw new Error('user not found');
   const r=await c.oce.post('/team-chat/rooms/',{kind:'dm',member_ids:[c.me.id,u.id]}).catch(oce403);drop(c.oce.token,'chat');
   return dialog(c,Object.assign({created_at:new Date().toISOString()},r,{name:u.full_name,member_ids:[c.me.id,u.id]}),s)},
  '/api/chat/getHistory':async c=>{if(!(Number(c.b.offset)>0))await markSeen(c,c.b.dialog).catch(()=>{});return history(c,c.b.dialog,c.b.offset,c.b.limit||15)},
