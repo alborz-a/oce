@@ -45,9 +45,9 @@ const routes={
    const all=groupsOf(raw).map(g=>({_id:g._id,title:g.title,color:g.color,type:'project',deleted:false}));
    return {labels:all,label_status:all.map((l,i)=>({label_id:l._id,order:i}))}},
  '/api/projects/get':async c=>{const id=String(c.b.projectId||c.b.project||c.b._id||'');return (await list(c)).find(x=>x._id===id)||{}},
- // deferred: phases/links need OCE schedule data, so every dated open task sits in the root group (-1). Managers and project admins only.
+ // deferred: phases/links need OCE schedule data, so every dated open task sits in one phase (the client ignores task_ids on the root group -1). Managers and project admins only.
  '/api/projects/getGanttData':async c=>{const id=String(c.b.project||'');const p=await canGantt(c,id);if(!p)return {groups:[],links:[],error:'forbidden'};
-  const ids=(await require('./tasks').projectOpen(c,id)).filter(k=>k.due_date).map(k=>hex(k.id));return {groups:[{_id:-1,title:p.title,task_ids:ids},{_id:99999,title:null,task_ids:[]}],links:[]}},
+  const ids=(await require('./tasks').projectOpen(c,id)).filter(k=>k.due_date).map(k=>hex(k.id));return {groups:[{_id:-1,title:p.title,task_ids:[]}].concat(ids.length?[{_id:1,title:'وظایف دارای مهلت',task_ids:ids}]:[],{_id:99999,title:null,task_ids:[]}),links:[]}},
 };
 const listRaw=c=>memo(c.oce.token,'projects',15000,()=>c.oce.pages('/projects/',200,2000),600000);
 module.exports={canGantt,routes,list,members,ADMIN,listRaw};
