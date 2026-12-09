@@ -52,7 +52,9 @@ const getAllBase=P.routes['/api/labels/getAll'];
 // task / notes / crm label definitions come from the export captures (read-only: OCE has no store for them)
 const DEFS=rd(path.join(__dirname,'../shapes/label-defs.json'));
 const defList=t=>Object.entries(DEFS[t]||{}).map(([id,d])=>({_id:id,title:d.title,color:d.color,type:t,deleted:false}));
-routes['/api/labels/getAll']=async c=>{if(c.b.type!=='inbox'){if(DEFS[c.b.type]){const a=defList(c.b.type);return {labels:a,label_status:a.map((l,i)=>({label_id:l._id,order:a.length-i}))}}return getAllBase?getAllBase(c):{labels:[],label_status:[]}}
+// project labels are the OCE project groups (the ids on each project card); the export only supplies their colours
+async function projectLabels(c){const r=await getAllBase(c),col=new Map(defList('project').map(d=>[d.title,d.color]));return {labels:r.labels.map(l=>Object.assign({},l,{color:col.get(l.title)||l.color})),label_status:r.label_status}}
+routes['/api/labels/getAll']=async c=>{if(c.b.type==='project')return projectLabels(c);if(c.b.type!=='inbox'){if(DEFS[c.b.type]){const a=defList(c.b.type);return {labels:a,label_status:a.map((l,i)=>({label_id:l._id,order:a.length-i}))}}return getAllBase?getAllBase(c):{labels:[],label_status:[]}}
   const a=await labelList(c);return {labels:a.map(l=>obj(l,c)),label_status:a.map((l,i)=>({label_id:hex(l.id),order:a.length-i}))}};
 routes['/api/labels/sendUsage']=async()=>({success:true});
 routes['/api/labels/add']=async c=>{if(c.b.type!=='inbox')return fail(NOPE);const title=String(c.b.title||'').trim();if(!title)return fail('عنوان برچسب خالی است');

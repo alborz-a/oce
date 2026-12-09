@@ -18,7 +18,7 @@ const HIDE_SEL=['.license','.menu-workspace-selector','.mobile-workspace-selecto
 // MIZITO_OLD_UI=1 (owner ruling 2026-11-25): show old Mizito header/brand/workspaces/help; only the license box stays hidden
 HIDE_SEL.push('.support-chat-panel','.dashboard_online_support','.welcome-message'); // .welcome-message: greeting text carries the Mizito brand word (owner 2026-11-27)
 if(OLD)HIDE_SEL.splice(0,HIDE_SEL.length,'.license','.buy_workspace_alert','.buy-plan-btn','.support-btn','.header_support_btn','.support-chat-panel','.dashboard_online_support','.welcome-message'); // owner 2026-11-26: plan-renewal banner/button and support buttons stay hidden even in old-UI mode
-const HIDE_CSS=HIDE_SEL.join(',')+'{display:none!important}';
+const HIDE_CSS=HIDE_SEL.join(',')+'{display:none!important}.project_pane .edit_btn{opacity:1!important}';
 // splash: loader keeps app background, no logo, no text, no dots (ng-hide still hides the box after boot)
 const LOADER_CSS='.loader{padding:0!important;background:#fff!important}.loader *{display:none!important}md-dialog .md-dialog-content-body{overflow-wrap:anywhere}';
 const GW_VER=require('../package.json').version||'1.4.0';
