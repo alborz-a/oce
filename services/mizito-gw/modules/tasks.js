@@ -11,6 +11,8 @@ function row(c,k){const o=c.J(c.T.task);o._id=hex(k.id);o.access_token=hex(k.id)
   if(k.due_date){o.alarm_at=new Date(k.due_date+'T08:00:00Z').toISOString();o.sort_date=o.alarm_at;o.deadline=o.alarm_at;o.has_deadline=true;o.deadline_used=true}else{o.alarm_at=null;o.sort_date=null}return o}
 const pers=d=>new Intl.DateTimeFormat('en-u-ca-persian-nu-latn',{year:'numeric',month:'numeric'}).formatToParts(d).reduce((a,x)=>(a[x.type]=+x.value,a),{});
 const OD=require('../lib/owner-dash');
+// every open task of one project the caller can see (the Gantt shows the whole team, not only the caller)
+async function projectOpen(c,h){const p=(await require('./projects').listRaw(c)).find(x=>hex(x.id)===String(h));return p?filterSynthetic(await openOf(c,p)):[]}
 // owner dashboard lists
 async function ownerList(c,kind){const all=await memo(c.oce.token,'ownerOpenTasks',120000,async()=>{const ps=await require('./projects').listRaw(c);const out=[];
     for(let i=0;i<ps.length;i+=6){const r=await Promise.all(ps.slice(i,i+6).map(p=>openOf(c,p)));r.forEach(a=>out.push(...a))}return filterSynthetic(out)},900000);
@@ -35,6 +37,7 @@ async function monitorList(c){const f=c.b.filter||{},st=f.done_status?'completed
   l.sort((a,b)=>String(b.updated_at||'').localeCompare(String(a.updated_at||'')));return l.slice(0,200).map(k=>row(c,k))}
 const routes={
  '/api/tasks/upcoming':async c=>{if(c.b.search&&String(c.b.search_str||'').trim())return searchTasks(c);if(c.b.monitor_tasks&&c.isManager)return monitorList(c);if(OD.on(c)&&c.b.from_dashboard&&(c.b.inbox||c.b.outbox))return ownerList(c,c.b.inbox?'inbox':'outbox');
+  if(c.b.from_gantt_view&&c.b.project_id)return (await projectOpen(c,c.b.project_id)).map(k=>row(c,k));
   const all=await mine(c),open=all.filter(k=>k.status!=='completed'),f=c.b.filter||{};
   if(c.b.project_id)return open.filter(k=>hex(k.project_id)===String(c.b.project_id)).map(k=>row(c,k));
   if(f.calendar_year){const p=open.filter(k=>{if(!k.due_date)return false;const q=pers(new Date(k.due_date));return q.year===f.calendar_year&&q.month===f.calendar_month});return p.map(k=>row(c,k))}
@@ -90,4 +93,4 @@ const writes={
 // writes invalidate every cached task list (all users: assignee and manager views must not serve the old tick/state)
 for(const k of Object.keys(writes)){const f=writes[k];writes[k]=async c=>{try{return await f(c)}finally{for(const n of ['mine','monTasks:open','monTasks:completed','ownerOpenTasks'])require('../lib/cache').dropAll(n);require('../lib/cache').dropPrefix('pstats:')}}}
 Object.assign(routes,writes);
-module.exports={routes,mine,row,monPool};
+module.exports={projectOpen,routes,mine,row,monPool};

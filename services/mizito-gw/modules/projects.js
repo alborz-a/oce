@@ -9,7 +9,7 @@ async function members(c,pid){return memo(c.oce.token,'pm:'+pid,60000,()=>c.oce.
 async function list(c){const arr=await memo(c.oce.token,'projects',15000,()=>c.oce.pages('/projects/',200,2000),600000);
   const s=await chat.load(c);const roomOf={};s.rooms.forEach(r=>{if(r.project_id&&!require('../lib/private-rooms').hiddenId(c,r.id))roomOf[hex(r.project_id)]=hex(r.id)});
   const act=arr.filter(p=>p.status!=='archived');const ms=await Promise.all(act.map(p=>members(c,p.id)));return act.map((p,i)=>{const o=c.J(c.T.project);o._id=hex(p.id);o.title=p.name;o.owner=p.owner_id?hex(p.owner_id):c.me.hexId;o.color=COLORS[i%6];
-    o.deleted=false;const g=groupLabel(p);o.labels=g?[g._id]:[];const hc=hasCoverFile(String(p.id));Object.assign(o,coverFields(p,hc));const ph=coverPhoto(p,hc);if(ph)o.photo=ph;o.members_admin=(ms[i]||[]).filter(m=>ADMIN.includes(m.role)).map(m=>hex(m.user_id));if(p.owner_id&&!o.members_admin.includes(hex(p.owner_id)))o.members_admin.push(hex(p.owner_id));o.kanban_boards=[{_id:hex(p.id).slice(0,23)+'b',title:'برای انجام',color:'green2'}];o.dialog=roomOf[hex(p.id)]||null;o.archived=false;return o})}
+    o.deleted=false;const g=groupLabel(p);o.labels=g?[g._id]:[];const hc=hasCoverFile(String(p.id));Object.assign(o,coverFields(p,hc));const ph=coverPhoto(p,hc);if(ph)o.photo=ph;o.members_admin=(ms[i]||[]).filter(m=>ADMIN.includes(m.role)).map(m=>hex(m.user_id));if(p.owner_id&&!o.members_admin.includes(hex(p.owner_id)))o.members_admin.push(hex(p.owner_id));o.gantt_viewers=c.isManager?[c.me.hexId]:[];o.kanban_boards=[{_id:hex(p.id).slice(0,23)+'b',title:'برای انجام',color:'green2'}];o.dialog=roomOf[hex(p.id)]||null;o.archived=false;return o})}
 // Project-wide task counts per project (all members, not caller-only): OCE GET /tasks/?project_id= paged, synthetic tasks hidden (lib/synthetic.js). Failure = zeros.
 const {progressCounts,filterSynthetic}=require('../lib/synthetic');
 const ZM={n:0,c:0,today:0,overdue:0,with_time:0,no_time:0};
@@ -43,8 +43,9 @@ const routes={
    const all=groupsOf(raw).map(g=>({_id:g._id,title:g.title,color:g.color,type:'project',deleted:false}));
    return {labels:all,label_status:all.map((l,i)=>({label_id:l._id,order:i}))}},
  '/api/projects/get':async c=>{const id=String(c.b.projectId||c.b.project||c.b._id||'');return (await list(c)).find(x=>x._id===id)||{}},
- // deferred: phases/links need OCE schedule data; manager-only gate kept, empty groups otherwise
- '/api/projects/getGanttData':async c=>c.isManager?require('../shapes/projects_getGanttData.json'):{groups:[],links:[],error:'forbidden'},
+ // deferred: phases/links need OCE schedule data, so every dated open task sits in the root group (-1). Managers and project admins only.
+ '/api/projects/getGanttData':async c=>{const id=String(c.b.project||'');const p=(await list(c)).find(x=>x._id===id);if(!p||!(c.isManager||p.members_admin.includes(c.me.hexId)))return {groups:[],links:[],error:'forbidden'};
+  const ids=(await require('./tasks').projectOpen(c,id)).filter(k=>k.due_date).map(k=>hex(k.id));return {groups:[{_id:-1,title:p.title,task_ids:ids},{_id:99999,title:null,task_ids:[]}],links:[]}},
 };
 const listRaw=c=>memo(c.oce.token,'projects',15000,()=>c.oce.pages('/projects/',200,2000),600000);
 module.exports={routes,list,members,ADMIN,listRaw};
