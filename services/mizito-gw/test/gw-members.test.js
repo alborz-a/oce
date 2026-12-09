@@ -96,3 +96,10 @@ test('getUsers keeps each user its own id and name (a line comment once swallowe
   const d=await route('/api/workspace/getUsers',ctx());const u=d.users.find(x=>x._id===hex(TGT));
   assert.ok(u);assert.strictEqual(u.first_name,'عضو');
 });
+
+test('createDialog makes a DM with the picked user and returns its dialog',async()=>{
+  const c=ctx({user:hex(TGT)});const post=c.oce.post;c.oce.post=async(p,b)=>{await post(p,b);return {id:UUID(7),kind:'dm',name:''}};
+  const d=await route('/api/chat/createDialog',c);
+  assert.deepStrictEqual(c.calls.find(x=>x[0]==='POST'),['POST','/team-chat/rooms/',{kind:'dm',member_ids:[ME,TGT]}]);
+  assert.strictEqual(d._id,hex(UUID(7)));assert.strictEqual(d.peer_user,hex(TGT));assert.strictEqual(d.is_group,false);
+});

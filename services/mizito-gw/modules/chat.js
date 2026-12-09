@@ -135,6 +135,11 @@ const routes={
   if(prev)await c.oce.call('DELETE',MP(r)+u).catch(oce403);
   await c.oce.post(MP(r),{user_id:u,role:c.b.isAdmin===true?'project_manager':'member'}).catch(async e=>{if(prev)await c.oce.post(MP(r),{user_id:u,role:prev.role}).catch(()=>{});oce403(e)});
   return changed(c,r)},
+ // start a private chat: OCE returns the existing DM or makes one. Group creation (no `user`) is not handled here.
+ '/api/chat/createDialog':async c=>{const h=String(c.b.user||'');if(!h||h===c.me.hexId)throw new Error('private chat needs another user');const s=await load(c);
+  const u=s.colBy[h]||await c.oce.get('/correspondence/recipients/?limit=500').then(a=>(Array.isArray(a)?a:a.items||[]).find(x=>hex(x.id)===h));if(!u)throw new Error('user not found');
+  const r=await c.oce.post('/team-chat/rooms/',{kind:'dm',member_ids:[c.me.id,u.id]}).catch(oce403);drop(c.oce.token,'chat');
+  return dialog(c,Object.assign({created_at:new Date().toISOString()},r,{name:u.full_name,member_ids:[c.me.id,u.id]}),s)},
  '/api/chat/getHistory':async c=>{if(!(Number(c.b.offset)>0))await markSeen(c,c.b.dialog).catch(()=>{});return history(c,c.b.dialog,c.b.offset,c.b.limit||15)},
  '/api/chat/getMessages':async c=>{const r=await roomOf(c,c.b.dialog);if(!r)return [];const a=await messages(c,r);const mids=new Set(c.b.mids||[]);const hits=a.filter(m=>mids.has(hex(m.id)));const F=require('./files');await Promise.all([F.prefetch(c,hits)]);return peerRead(c,r,hits.flatMap((m,i)=>F.expand(m,i+1,message)).filter(Boolean))},
 // fixDialogs: client only waits for it, then switches workspace; nothing to repair in OCE

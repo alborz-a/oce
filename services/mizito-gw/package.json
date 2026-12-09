@@ -1,1 +1,1 @@
-{"name":"mizito-gw","version":"1.5.18","private":true,"main":"server.js","scripts":{"check":"sh scripts/check-build.sh","test":"node --test test/gw.test.js test/album.test.js test/fsize.test.js test/gw-members.test.js","start":"node server.js"},"dependencies":{"ws":"8.18.0"}}
+{"name":"mizito-gw","version":"1.5.19","private":true,"main":"server.js","scripts":{"check":"sh scripts/check-build.sh","test":"node --test test/gw.test.js test/album.test.js test/fsize.test.js test/gw-members.test.js","start":"node server.js"},"dependencies":{"ws":"8.18.0"}}
