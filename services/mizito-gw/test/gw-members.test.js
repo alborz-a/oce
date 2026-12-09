@@ -103,3 +103,10 @@ test('createDialog makes a DM with the picked user and returns its dialog',async
   assert.deepStrictEqual(c.calls.find(x=>x[0]==='POST'),['POST','/team-chat/rooms/',{kind:'dm',member_ids:[ME,TGT]}]);
   assert.strictEqual(d._id,hex(UUID(7)));assert.strictEqual(d.peer_user,hex(TGT));assert.strictEqual(d.is_group,false);
 });
+
+test('inviteUser resolves a person who is only in the recipients list',async()=>{
+  const NEW=UUID(6),c=ctx({user:hex(NEW)}),get=c.oce.get;
+  c.oce.get=async p=>p.startsWith('/correspondence/recipients/')?[{id:NEW,full_name:'تازه'}]:get(p);
+  await route('/api/chat/inviteUser',c);
+  assert.deepStrictEqual(c.calls.find(x=>x[0]==='POST')[2],{user_id:NEW,role:'member'});
+});
