@@ -37,7 +37,7 @@ async function monitorList(c){const f=c.b.filter||{},st=f.done_status?'completed
   l.sort((a,b)=>String(b.updated_at||'').localeCompare(String(a.updated_at||'')));return l.slice(0,200).map(k=>row(c,k))}
 const routes={
  '/api/tasks/upcoming':async c=>{if(c.b.search&&String(c.b.search_str||'').trim())return searchTasks(c);if(c.b.monitor_tasks&&c.isManager)return monitorList(c);if(OD.on(c)&&c.b.from_dashboard&&(c.b.inbox||c.b.outbox))return ownerList(c,c.b.inbox?'inbox':'outbox');
-  if(c.b.from_gantt_view&&c.b.project_id)return (await projectOpen(c,c.b.project_id)).map(k=>row(c,k));
+  if(c.b.from_gantt_view&&c.b.project_id&&await require('./projects').canGantt(c,c.b.project_id))return (await projectOpen(c,c.b.project_id)).map(k=>row(c,k));
   const all=await mine(c),open=all.filter(k=>k.status!=='completed'),f=c.b.filter||{};
   if(c.b.project_id)return open.filter(k=>hex(k.project_id)===String(c.b.project_id)).map(k=>row(c,k));
   if(f.calendar_year){const p=open.filter(k=>{if(!k.due_date)return false;const q=pers(new Date(k.due_date));return q.year===f.calendar_year&&q.month===f.calendar_month});return p.map(k=>row(c,k))}
