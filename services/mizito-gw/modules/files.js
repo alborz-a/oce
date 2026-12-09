@@ -49,6 +49,7 @@ async function sendMedia(c,chat,room){
   const rr=await fetch(BASE+'/api/v1/team-chat/rooms/'+room.id+'/files/?category='+(image?'photo':'other'),{method:'POST',headers:H,body:mk()});
   if(rr.ok){doc=await rr.json();roomFile=true}
   else if(rr.status===401)throw new Unauthorized('oce 401');
+  else if(rr.status===403)return {error:true,msg:'نقش شما در این پروژه اجازهٔ ارسال عکس و فایل در گفت‌وگو را ندارد. از مدیر پروژه بخواهید نقش شما را «عضو» کند.'};
   else if(!room.project_id||(rr.status!==404&&rr.status!==405))throw new Error('oce room file upload '+rr.status);
   else{
     const dr=await fetch(BASE+'/api/v1/documents/upload/?project_id='+room.project_id+'&category='+(image?'photo':'other'),{method:'POST',headers:H,body:mk()});

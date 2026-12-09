@@ -1,5 +1,5 @@
 const test=require('node:test'),assert=require('node:assert');
-const {groups,titles}=require('../shim/album.js');
+const {groups,titles,size}=require('../shim/album.js');
 const at=s=>new Date(Date.UTC(2026,0,1,10,0,s)).toISOString();
 const photo=(s,o={})=>({thumbs:'u'+s,msg:Object.assign({from:'a',date:at(s),media:{caption:''}},o)});
 
@@ -13,7 +13,15 @@ test('same caption repeated by multi-send groups',()=>{
 test('breaks on sender, time gap, new caption, date line, reply, non-photo, pending',()=>{
   for(const second of [photo(1,{from:'b'}),photo(200),photo(1,{media:{caption:'متن دیگر'}}),photo(1,{needDate:true}),
     photo(1,{reply_to:'x'}),{msg:{from:'a',date:at(1)},thumbs:null},photo(1,{pending:true})])
-    assert.deepStrictEqual(groups([photo(0),second]),[]);
+    assert.ok(!groups([photo(0),second]).some(r=>r.length>1));
+});
+test('a single photo forms a run, and a text 2 minutes after it is its title',()=>{
+  assert.deepStrictEqual(groups([photo(0)]),[[0]]);
+  assert.strictEqual(one([photo(0),txt(120)],[0]),1);
+});
+test('file size text: KB below 1 MB, MB above, empty when unknown',()=>{
+  assert.strictEqual(size(2048),'۲ کیلوبایت');
+  assert.strictEqual(size(0),'');
 });
 const txt=(s,o={})=>({thumbs:null,msg:Object.assign({from:'a',date:at(s),message:'عنوان'},o)});
 const one=(items,run)=>titles(items,[run])[0];

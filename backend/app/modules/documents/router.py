@@ -1311,24 +1311,28 @@ async def chat_file_url(
 ) -> PhotoUrlResponse:
     """Short-lived presigned GET for an imported general-chat file (``mizito/general/chats/...``) in the bucket.
 
-    The key maps to ``oe_documents_photo.file_path = '/data/photos/' + key``; the caller must pass the
-    same project check as ``/photos/{id}/file-url/``. No mapped photo: only a system admin gets through.
+    The key maps to ``oe_documents_photo.file_path = '/data/photos/' + key`` (pictures) or to
+    ``oe_documents_document.file_path`` with the same value (imported non-picture chat files). The caller must
+    pass the same project check as ``/photos/{id}/file-url/``. No mapped row: only a system admin gets through.
     """
     if not _chat_file_key_ok(key):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid chat file key")
     from sqlalchemy import select
 
-    from app.modules.documents.models import ProjectPhoto
+    from app.modules.documents.models import Document, ProjectPhoto
 
+    file_path = "/data/photos/" + key
     project_ids = (
-        (
-            await session.execute(
-                select(ProjectPhoto.project_id).where(ProjectPhoto.file_path == "/data/photos/" + key).distinct()
-            )
-        )
+        (await session.execute(select(ProjectPhoto.project_id).where(ProjectPhoto.file_path == file_path).distinct()))
         .scalars()
         .all()
     )
+    if not project_ids:
+        project_ids = (
+            (await session.execute(select(Document.project_id).where(Document.file_path == file_path).distinct()))
+            .scalars()
+            .all()
+        )
     if not project_ids:
         if not await viewer_is_system_admin(session, str(user_id) if user_id else None):
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Photo not found")

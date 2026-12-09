@@ -57,7 +57,7 @@ function message(m,idx){const ids=(m.document_ids||[]).filter(Boolean);
   if(ids.length){const t='ph-'+String(ids[0]).replace(/-/g,'');o.media={_:'messageMediaPhoto',caption:m.text||'',photo:{_id:t,id:t,name:'a.webp',photo_medium:{content:t,size:-1,w:800,h:800,content_key:t},photo_large:{content:t,size:-1,w:800,h:800,content_key:t}}}}
   // imported pictures show as photos (HEIC stays a file: browsers other than Safari cannot draw it)
   if(ft&&PIC.test(ft[2].trim())){const t='mf-'+Buffer.from(ft[2]).toString('base64url'),p={content:t,size:-1,w:800,h:800,content_key:t};o.message='';o.media={_:'messageMediaPhoto',caption:text,photo:{_id:t,id:t,name:ft[1],photo_medium:p,photo_large:p}}}
-  else if(ft){const t='mf-'+Buffer.from(ft[2]).toString('base64url');o.message='';o.media={_:'messageMediaDocument',caption:text,document:{_id:t,id:t,name:ft[1],size:idx?FS.get(ft[2]):0,mime_type:'',content:t,file_name:ft[1]}}}
+  else if(ft){const t='mf-'+Buffer.from(ft[2]).toString('base64url');o.message='';o.media={_:'messageMediaDocument',caption:text,document:{_id:t,id:t,name:ft[1],size:FS.get(ft[2]),mime_type:'',content:t,file_name:ft[1]}}}
   return o}
 async function markSeen(c,dialog){const r=await roomOf(c,dialog);if(r){const s=await load(c);const ids=[r.id].concat(r.kind==='dm'?s.rooms.filter(x=>x.kind==='dm'&&x.id!==r.id&&canonMap(c,s)[x.id]===r.id).map(x=>x.id):[]);await Promise.all(ids.map(i=>c.oce.post('/team-chat/rooms/'+i+'/read/',{}).catch(()=>{})));drop(c.oce.token,'chat');drop(c.oce.token,'dash')}}
 async function history(c,dialogId,offset,limit){const r=await roomOf(c,dialogId);if(!r)return [];
