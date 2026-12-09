@@ -91,3 +91,8 @@ test('members(): a failed OCE fetch returns [] for that call and is not cached',
   c.oce.get=async p=>{if(p.endsWith('/members/'))return [{user_id:TGT,role:'member'}];throw new Error('x')};
   assert.equal((await members(c,PID)).length,1);
 });
+
+test('getUsers keeps each user its own id and name (a line comment once swallowed them)',async()=>{
+  const d=await route('/api/workspace/getUsers',ctx());const u=d.users.find(x=>x._id===hex(TGT));
+  assert.ok(u);assert.strictEqual(u.first_name,'عضو');
+});
