@@ -24,6 +24,8 @@ D = "/api/v1/"
         ("POST", f"{D}correspondence/{L}/read/"),
         ("GET", f"{D}correspondence/labels/"),
         ("POST", f"{D}correspondence/labels/"),
+        ("PATCH", f"{D}correspondence/labels/{P}/"),
+        ("DELETE", f"{D}correspondence/labels/{P}/"),
         ("POST", f"{D}correspondence/{L}/labels/{P}/"),
         ("DELETE", f"{D}correspondence/{L}/labels/{P}/"),
         ("POST", f"{D}correspondence/{L}/attachments/"),

@@ -62,7 +62,7 @@ module.exports={HIDE_SEL,brand,brandStatic,neutralLinks,manifest,indexHtml,c_js,
   '/api/monitor/chart/tasksDone':async c=>({labels:[],values:[]}),
   '/api/monitor/chart/customers':async c=>({labels:[],values:[]}),
   '/api/monitor/chart/notes':async c=>({labels:[],values:[]}),
-  '/api/monitor/chart/getPast30DoneTasksPercents':async c=>[],
+  // getPast30DoneTasksPercents lives in projects.js (live OCE data)
   // workspace switch (a_.js r(): setToken(b.token) then go('workspace_switching')). Single workspace: answer the current session token, never undefined (undefined cleared the session and looped Home <-> switch screen).
   '/api/workspace/switch':async c=>({token:c.tok,ok:true,_id:WID,title:c.label,active:true,workspaces:[{_id:WID,title:c.label,active:true}]}),
   '/api/workspace/userId':async c=>{warm(c);const w=c.J(c.T.userId);w.uid=c.me.hexId;w.wid=WID;w.phone='';
