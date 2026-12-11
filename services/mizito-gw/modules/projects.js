@@ -23,6 +23,15 @@ async function stats(c,pid){return memo(c.oce.token,'pstats:'+pid,30000,async()=
 async function counts(c,raw){const ks=await Promise.all(raw.map(p=>stats(c,p.id)));const per={};raw.forEach((p,i)=>{per[hex(p.id)]=ks[i]});return per}
 // whole-team task view: managers and project admins only; returns the project, else null
 async function canGantt(c,h){const p=(await list(c)).find(x=>x._id===String(h));return p&&(c.isManager||p.members_admin.includes(c.me.hexId))?p:null}
+const G=require('../lib/gantt');
+const setMeta=async(c,k,m)=>{await c.oce.call('PATCH','/tasks/'+k.id,{metadata:m})};
+// link a->b: a keeps b as 1 (from), b keeps a as 2 (to); v=0 removes both
+async function link(c,x,a,b,va,vb){const ka=x.byHex[a],kb=x.byHex[b];if(!ka||!kb)return {error:'not found'};
+  await setMeta(c,ka,{mizito_links:G.linkSet(ka.metadata,b,va)});await setMeta(c,kb,{mizito_links:G.linkSet(kb.metadata,a,vb)});return {}}
+// gantt write route: caller must pass canGantt; x = {p: raw OCE project, t: open tasks, byHex}; after the write every cached list is dropped
+function gw(fn,proj){return async c=>{const id=String(c.b.project||'');if(!await canGantt(c,id))return {error:'forbidden'};
+  const p=(await listRaw(c)).find(y=>hex(y.id)===id),t=await require('./tasks').projectOpen(c,id),x={p,t,byHex:Object.fromEntries(t.map(k=>[hex(k.id),k]))};
+  try{return await fn(c,x)}catch(e){if(/oce 401/.test(e.message))throw e;return {error:'ذخیرهٔ گانت انجام نشد'}}finally{const K=require('../lib/cache');for(const n of ['projects','mine','monTasks:open','monTasks:completed','ownerOpenTasks'])K.dropAll(n);K.dropPrefix('pstats:')}}}
 const routes={
  '/api/projects/getList':async c=>{const p=await list(c);return {projects:p,project_status:p.map((x,i)=>({project_id:x._id,order:i}))}},
 // chatSummary: per-chat task counters, same live OCE counts as allSummary; project from body.project or the room's project, zeros when unknown
@@ -45,9 +54,22 @@ const routes={
    const all=groupsOf(raw).map(g=>({_id:g._id,title:g.title,color:g.color,type:'project',deleted:false}));
    return {labels:all,label_status:all.map((l,i)=>({label_id:l._id,order:i}))}},
  '/api/projects/get':async c=>{const id=String(c.b.projectId||c.b.project||c.b._id||'');return (await list(c)).find(x=>x._id===id)||{}},
- // deferred: phases/links need OCE schedule data, so every dated open task sits in one phase (the client ignores task_ids on the root group -1). Managers and project admins only.
+ // Gantt: phases on the OCE project metadata, per-task phase/start/links on the OCE task metadata (lib/gantt.js). Managers and project admins only; OCE enforces its own write rights on the caller's token.
  '/api/projects/getGanttData':async c=>{const id=String(c.b.project||'');const p=await canGantt(c,id);if(!p)return {groups:[],links:[],error:'forbidden'};
-  const ids=(await require('./tasks').projectOpen(c,id)).filter(k=>k.due_date).map(k=>hex(k.id));return {groups:[{_id:-1,title:p.title,task_ids:[]}].concat(ids.length?[{_id:1,title:'وظایف دارای مهلت',task_ids:ids}]:[],{_id:99999,title:null,task_ids:[]}),links:[]}},
+  const raw=(await listRaw(c)).find(x=>hex(x.id)===id);return {groups:G.groups(raw,await require('./tasks').projectOpen(c,id)),links:[]}},
+ '/api/projects/ganttLoadMoreTasks':async c=>[],
+ '/api/projects/ganttSaveGroup':gw(async(c,x)=>{const ph=c.b.phase||{},r=G.savePhase(G.phasesOf(x.p),ph);
+  await c.oce.call('PATCH','/projects/'+x.p.id,{metadata:Object.assign({},x.p.metadata,{mizito_phases:r.list})});return {_id:r.id,title:r.list.find(y=>y.id===r.id).title,prevPhase:ph.prevPhase,task_ids:[]}},true),
+ '/api/projects/ganttRemoveGroup':gw(async(c,x)=>{const id=String(c.b.phaseId);
+  await c.oce.call('PATCH','/projects/'+x.p.id,{metadata:Object.assign({},x.p.metadata,{mizito_phases:G.phasesOf(x.p).filter(y=>String(y.id)!==id)})});
+  for(const k of x.t)if(String(k.metadata&&k.metadata.mizito_phase)===id)await setMeta(c,k,{mizito_phase:null});return {}},true),
+ '/api/projects/ganttGroupAddTasks':gw(async(c,x)=>{for(const i of c.b.taskIds||[]){const k=x.byHex[i];if(k)await setMeta(c,k,{mizito_phase:G.DEFAULT==c.b.group?null:String(c.b.group)})}return {}}),
+ '/api/projects/ganttMoveTask':gw(async(c,x)=>{const k=x.byHex[c.b.taskId];if(k)await setMeta(c,k,{mizito_phase:G.DEFAULT==c.b.toGroup||c.b.toGroup==-1?null:String(c.b.toGroup)});return {}}),
+ '/api/projects/ganttRemoveTask':gw(async(c,x)=>{const k=x.byHex[c.b.taskId];if(k)await setMeta(c,k,{mizito_phase:0});return {}}),
+ '/api/projects/ganttSetTaskTimeline':gw(async(c,x)=>{for(const t of c.b.tasks||[]){const k=x.byHex[t._id];if(!k||!t.finish_date)continue;
+  await c.oce.call('PATCH','/tasks/'+k.id,{due_date:G.day(t.finish_date),metadata:{mizito_start:t.start_date?G.day(t.start_date):null}})}return {}}),
+ '/api/projects/ganttTaskLinkAdd':gw(async(c,x)=>link(c,x,c.b.fromTaskId,c.b.toTaskId,1,2)),
+ '/api/projects/ganttTaskLinkRemove':gw(async(c,x)=>link(c,x,c.b.fromTaskId,c.b.toTaskId,0,0)),
 };
 const listRaw=c=>memo(c.oce.token,'projects',15000,()=>c.oce.pages('/projects/',200,2000),600000);
 module.exports={canGantt,routes,list,members,ADMIN,listRaw};
