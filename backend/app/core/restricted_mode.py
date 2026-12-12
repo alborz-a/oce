@@ -64,6 +64,7 @@ _ALLOWED: tuple[tuple[frozenset[str] | None, re.Pattern[str]], ...] = (
     _rule(frozenset({"POST"}), r"^correspondence/compose/?$"),
     _rule(frozenset({"POST"}), rf"^correspondence/{_ID}/(read|reply|forward|archive|unarchive|attachments|register)/?$"),
     _rule(frozenset({"POST"}), r"^correspondence/labels/?$"),
+    _rule(frozenset({"PATCH", "DELETE"}), rf"^correspondence/labels/{_ID}/?$"),
     _rule(frozenset({"POST", "DELETE"}), rf"^correspondence/{_ID}/labels/{_ID}/?$"),
     # tasks: read, create, update, delete, complete.
     _rule(_R, r"^tasks/?$"),

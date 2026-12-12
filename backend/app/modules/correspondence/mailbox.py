@@ -909,6 +909,53 @@ async def create_label(
     return LabelOut(id=label.id, name=label.name)
 
 
+@mailbox_router.patch("/labels/{label_id}/", response_model=LabelOut)
+async def rename_label(
+    label_id: uuid.UUID,
+    data: LabelIn,
+    session: SessionDep,
+    user_id: CurrentUserId,
+    _perm: None = Depends(RequirePermission("correspondence.create")),
+) -> LabelOut:
+    viewer = _as_uuid(user_id)
+    label = await _own_label(session, label_id, viewer)
+    name = data.name.strip()
+    if not name:
+        raise HTTPException(status_code=422, detail="Label name is empty")
+    clash = (
+        await session.execute(
+            select(CorrespondenceLabel.id).where(
+                CorrespondenceLabel.name == name,
+                CorrespondenceLabel.created_by == viewer,
+                CorrespondenceLabel.id != label.id,
+            )
+        )
+    ).first()
+    if clash is not None:
+        raise HTTPException(status_code=409, detail="Label already exists")
+    label.name = name
+    await session.flush()
+    return LabelOut(id=label.id, name=label.name)
+
+
+@mailbox_router.delete("/labels/{label_id}/", status_code=204)
+async def delete_label(
+    label_id: uuid.UUID,
+    session: SessionDep,
+    user_id: CurrentUserId,
+    _perm: None = Depends(RequirePermission("correspondence.create")),
+) -> None:
+    label = await _own_label(session, label_id, _as_uuid(user_id))
+    for link in (
+        (await session.execute(select(CorrespondenceLetterLabel).where(CorrespondenceLetterLabel.label_id == label.id)))
+        .scalars()
+        .all()
+    ):
+        await session.delete(link)
+    await session.delete(label)
+    await session.flush()
+
+
 @mailbox_router.post("/{letter_id}/labels/{label_id}/", status_code=204)
 async def attach_label(
     letter_id: uuid.UUID,

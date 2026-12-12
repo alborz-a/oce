@@ -20,6 +20,8 @@ function mineCounts(c,L){const me=String((c.me&&c.me.id)||'').toLowerCase();retu
 let SEM=0;const SEMQ=[];const slot=()=>SEM<4?(SEM++,Promise.resolve()):new Promise(r=>SEMQ.push(r));const free=()=>{const n=SEMQ.shift();if(n)n();else SEM--};
 // per-project task lists are heavy for OCE: at most 4 at once so the small boot lists (projects, members, rooms) are never starved
 async function stats(c,pid){return memo(c.oce.token,'pstats:'+pid,30000,async()=>{await slot();try{const L=await c.oce.pages('/tasks/?project_id='+pid,500,20000);const k=progressCounts(L);return {n:k.n,c:k.c,p:k.p,me:mineCounts(c,L),all:tally(filterSynthetic(L))}}catch(e){console.warn('projects: tasks list failed for project '+pid+' status '+((e&&(e.status||e.statusCode))||'none'));return {n:0,c:0,p:0,me:ZM}}finally{free()}},900000)}
+// tasks completed in the last 30 days per project (monitor donut): [{_id,title,count}], projects with zero omitted; same OCE lists and filters as stats()
+async function done30(c,p){return memo(c.oce.token,'pdone30:'+p.id,60000,async()=>{await slot();try{const L=filterSynthetic(await c.oce.pages('/tasks/?project_id='+p.id,500,20000)),since=Date.now()-30*864e5;return L.filter(t=>t.status==='completed'&&Date.parse(t.completed_at||t.updated_at||'')>=since).length}catch(e){console.warn('projects: done30 failed for project '+p.id);return 0}finally{free()}},900000)}
 async function counts(c,raw){const ks=await Promise.all(raw.map(p=>stats(c,p.id)));const per={};raw.forEach((p,i)=>{per[hex(p.id)]=ks[i]});return per}
 // whole-team task view: managers and project admins only; returns the project, else null
 async function canGantt(c,h){const p=(await list(c)).find(x=>x._id===String(h));return p&&(c.isManager||p.members_admin.includes(c.me.hexId))?p:null}
@@ -32,8 +34,11 @@ async function link(c,x,a,b,va,vb){const ka=x.byHex[a],kb=x.byHex[b];if(!ka||!kb
 function gw(fn,proj){return async c=>{const id=String(c.b.project||'');if(!await canGantt(c,id))return {error:'forbidden'};
   const p=(await listRaw(c)).find(y=>hex(y.id)===id),t=await require('./tasks').projectOpen(c,id),x={p,t,byHex:Object.fromEntries(t.map(k=>[hex(k.id),k]))};
   try{return await fn(c,x)}catch(e){if(/oce 401/.test(e.message))throw e;return {error:'ذخیرهٔ گانت انجام نشد'}}finally{const K=require('../lib/cache');for(const n of ['projects','mine','monTasks:open','monTasks:completed','ownerOpenTasks'])K.dropAll(n);K.dropPrefix('pstats:')}}}
+const past30=async c=>{const raw=(await listRaw(c)).filter(x=>x.status!=='archived'&&(!c.b.project||hex(x.id)===String(c.b.project)));const n=await Promise.all(raw.map(p=>done30(c,p)));return raw.map((p,i)=>({_id:hex(p.id),title:p.name,count:n[i]})).filter(x=>x.count>0).sort((a,b)=>b.count-a.count)};
 const routes={
- '/api/projects/getList':async c=>{const p=await list(c);return {projects:p,project_status:p.map((x,i)=>({project_id:x._id,order:i}))}},
+  '/api/monitor/chart/getPast30DoneTasksPercents':past30,
+ '/api/projects/monitor/chart/getPast30DoneTasksPercents':past30,
+'/api/projects/getList':async c=>{const p=await list(c);return {projects:p,project_status:p.map((x,i)=>({project_id:x._id,order:i}))}},
 // chatSummary: per-chat task counters, same live OCE counts as allSummary; project from body.project or the room's project, zeros when unknown
  '/api/projects/chatSummary':async c=>{const z={me_completed:0,others_completed:0,me_completed_count:0,others_completed_count:0,me_remain_count:0};const raw=await listRaw(c);let p=raw.find(x=>hex(x.id)===String(c.b.project||''));
   if(!p&&c.b.dialog){const rm=(await chat.load(c)).roomBy[String(c.b.dialog)];if(rm&&rm.project_id)p=raw.find(x=>x.id===rm.project_id)}

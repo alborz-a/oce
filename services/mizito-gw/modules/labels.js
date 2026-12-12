@@ -1,6 +1,6 @@
 // Mailbox labels («برچسب‌ها») of the letters screens, on OCE /correspondence/labels (per owner, like Mizito's own per-user labels).
 // OCE keeps name only: colour lives in shapes/label-colors.json (imported labels) + data/label-colors.json (UI-made, best effort).
-// Rename and delete need an OCE backend change (follow-up): they answer a clear message, never a fake success.
+// Rename (PATCH) and delete (DELETE) go to OCE /correspondence/labels/{id}/ (owner only); failures answer a Farsi message, never a fake success.
 const fs=require('fs'),path=require('path');
 const {hex}=require('../lib/oce');
 const {memo,drop}=require('../lib/cache');
@@ -61,8 +61,12 @@ routes['/api/labels/add']=async c=>{if(c.b.type!=='inbox')return fail(NOPE);cons
   try{const l=await c.oce.post('/correspondence/labels/',{name:title});setColor(c,title,c.b.color);bust(c);return {success:true,label:obj(l,c)}}
   catch(e){return fail(/ 409$/.test(e.message)?'برچسبی با این نام وجود دارد':'ایجاد برچسب ناموفق بود')}};
 routes['/api/labels/save']=async c=>{if(c.b.type!=='inbox')return fail(NOPE);const a=await labelList(c),l=a.find(x=>hex(x.id)===String(c.b.label_id));if(!l)return fail('برچسب پیدا نشد');
-  if(String(c.b.title||'').trim()!==l.name)return fail(NOPE+' (تغییر نام)');setColor(c,l.name,c.b.color);return {success:true}};
-routes['/api/labels/delete']=async()=>fail(NOPE+' (حذف)');
+  const title=String(c.b.title||'').trim()||l.name;let name=l.name;
+  if(title!==l.name){try{const r=await c.oce.call('PATCH','/correspondence/labels/'+l.id+'/',{name:title});name=r.name;setColor(c,name,colorOf(l.name,c))}
+    catch(e){return fail(/ 409$/.test(e.message)?'برچسبی با این نام وجود دارد':'تغییر نام برچسب ناموفق بود')}bust(c)}
+  setColor(c,name,c.b.color);return {success:true}};
+routes['/api/labels/delete']=async c=>{if(c.b.type!=='inbox')return fail(NOPE);const a=await labelList(c),l=a.find(x=>hex(x.id)===String(c.b.label_id));if(!l)return fail('برچسب پیدا نشد');
+  try{await c.oce.call('DELETE','/correspondence/labels/'+l.id+'/');bust(c);return {success:true}}catch(e){return fail('حذف برچسب ناموفق بود')}};
 
 // OCE letter uuids of a thread (hex thread id = OCE thread or Mizito thread); null when the caller cannot see it
 async function threadObj(c,h){h=String(h);let id=null;
